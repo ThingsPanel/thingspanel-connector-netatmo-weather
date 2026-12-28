@@ -1,0 +1,1 @@
+Status: source candidate only, not submitted. Category device; free Apache-2.0. Title Netatmo Weather 室内气象站; summary: 使用用户授权令牌接入室内气象站温度、湿度、二氧化碳、气压、噪声。先完成 OAuth 自动续期/实际账户验收、正式新仓库与可安装双架构镜像后，提交资源中心。勿把示例摘要当实际可安装镜像。
