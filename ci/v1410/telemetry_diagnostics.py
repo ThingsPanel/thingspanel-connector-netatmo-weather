@@ -1,5 +1,5 @@
 """Emit only fixed stage/count observations from this disposable lab, never credentials or log text."""
-import json,os,pathlib,re,subprocess,sys,urllib.request,urllib.error
+import json,os,pathlib,re,subprocess,sys
 assert os.getuid()==0 and os.environ.get('GITHUB_ACTIONS')=='true'
 project=os.environ['TP819_PROJECT']
 assert re.fullmatch(r'tp819-ci-[0-9]+-[0-9]+',project)
@@ -23,11 +23,15 @@ for name,ok in {
     'connector-mqtt-route':env.get('TP_MQTT_BROKER')=='tcp://mosquitto:1883',
     'connector-running':ins['State']['Running'] is True,
 }.items(): show(name,int(ok))
-text=subprocess.check_output(['docker','logs','--tail','300',cid],text=True,stderr=subprocess.STDOUT,timeout=30)
-for event in ('managed-inventory-empty','managed-inventory-bound','managed-rejected','managed-unavailable','mqtt-connect-failed','mqtt-connected','weather-poll-denied','weather-poll-unavailable','weather-poll-succeeded','weather-publish-failed','weather-publish-confirmed'):
-    show(event,len(re.findall(r'netatmo_stage='+event+r'(?![a-z-])',text)))
-show('legacy-auth-stop',text.count('reconciliation stopped: managed runtime identity rejected'))
-show('legacy-reconciliation-failure',text.count('binding reconciliation failed'))
+try:
+    text=subprocess.check_output(['docker','logs','--tail','300',cid],text=True,stderr=subprocess.STDOUT,timeout=30)
+    for event in ('managed-inventory-empty','managed-inventory-bound','managed-rejected','managed-unavailable','mqtt-connect-failed','mqtt-connected','weather-poll-denied','weather-poll-unavailable','weather-poll-succeeded','weather-publish-failed','weather-publish-confirmed'):
+        show(event,len(re.findall(r'netatmo_stage='+event+r'(?![a-z-])',text)))
+    show('legacy-auth-stop',text.count('reconciliation stopped: managed runtime identity rejected'))
+    show('legacy-reconciliation-failure',text.count('binding reconciliation failed'))
+except (subprocess.SubprocessError,OSError):
+    # The official Agent may intentionally configure log driver "none".
+    print('DIAG connector-logs unavailable')
 # Only fixed synthetic station/access counts from the verified isolated project.
 state=json.loads((root/'netatmo-access-private.json').read_text())
 ident=state['device_id']
@@ -44,35 +48,20 @@ for name,sql in queries.items():
         val=run('docker','compose','exec','-T','postgres','psql','-U','postgres','-d','ThingsPanel','-Atqc',sql).strip()
         if val.isdigit():show(name,int(val))
     except subprocess.SubprocessError: print('DIAG',name,'unavailable')
-# One read-only lookup using the Agent's actual auth, not a separate or invented
-# token. This probes only the internal binding endpoint and does not call the
-# vendor or emit the credential, body, hostname, or device identifier.
+# Read-only managed inventory from the identical Agent-created container and
+# actual injected credential. No extra credential, vendor call or production
+# endpoint. The response is captured privately and only fixed counters emitted.
 try:
-    token=env.get('TP_PLUGIN_RUNTIME_TOKEN','')
-    if not token and re.fullmatch(r'/[a-zA-Z0-9_./-]{1,200}',env.get('TP_PLUGIN_RUNTIME_TOKEN_FILE','')):
-        token=run('docker','exec',cid,'cat',env['TP_PLUGIN_RUNTIME_TOKEN_FILE']).strip()
-    if re.fullmatch(r'pri_[a-f0-9]{16}\.[a-f0-9]{48}',token):
-        backend=run('docker','compose','ps','-q','backend').strip()
-        assert re.fullmatch(r'[a-f0-9]{64}',backend)
-        b=json.loads(run('docker','inspect','--format','{{json .}}',backend))
-        ip=b['NetworkSettings']['Networks'][project+'_thingspanel_network']['IPAddress']
-        assert re.fullmatch(r'172\.31\.219\.[0-9]{1,3}',ip)
-        req=urllib.request.Request('http://'+ip+':9999/api/v1/plugin/netatmo/bindings',data=b'{}',method='POST',headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'})
-        class NoRedirect(urllib.request.HTTPRedirectHandler):
-            def redirect_request(self,*args):return None
-        op=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
-        try:
-            with op.open(req,timeout=15) as response:
-                raw=response.read(262145)
-                assert len(raw)<=262144 and response.status==200
-                rows=json.loads(raw)['data']
-                show('runtime-list-status',response.status)
-                show('runtime-list-count',len(rows))
-                show('runtime-list-exact-device',sum(isinstance(x,dict) and x.get('device_id')==ident for x in rows))
-        except urllib.error.HTTPError as error:show('runtime-list-status',error.code)
-    else: print('DIAG runtime-list unavailable')
-except Exception: print('DIAG runtime-list unavailable')
+    result=subprocess.run(['docker','exec','-e','NETATMO_ISOLATED_DIAGNOSTIC=true',cid,'/app','--review-diagnose-bindings'],text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=30)
+    for line in result.stdout.splitlines():
+        m=re.fullmatch(r'DIAG (runtime-list-(?:status|count|auth|response)|runtime-list-exact-device|runtime-mqtt-connect) ([0-9]{1,6})',line)
+        if m:show(m[1],int(m[2]))
+    if result.returncode != 0:print('DIAG runtime-list unavailable')
+except (subprocess.SubprocessError,OSError):
+    print('DIAG runtime-list unavailable')
 # Synthetic vendor reports only fixed request class, not URLs, headers or values.
-v=run('docker','logs','--tail','300',project+'-simulator')
-for event in ('token-accepted','station-accepted','station-rejected'):
-    show('synthetic-vendor-'+event,v.splitlines().count(event))
+try:
+    v=run('docker','logs','--tail','300',project+'-simulator')
+    for event in ('token-accepted','station-accepted','station-rejected'):
+        show('synthetic-vendor-'+event,v.splitlines().count(event))
+except (subprocess.SubprocessError,OSError):print('DIAG synthetic-vendor-logs unavailable')

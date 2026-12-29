@@ -12,6 +12,9 @@ import (
 
 func main() {
 	info := sdk.FromEnv()
+	if len(os.Args) == 2 && os.Args[1] == "--review-diagnose-bindings" {
+		os.Exit(reviewDiagnoseBindings(info, os.Stdout))
+	}
 	if info.ServiceIdentifier == "" || info.InstanceID == "" {
 		slog.Error("CONNECTOR_SERVICE_IDENTIFIER and CONNECTOR_INSTANCE_ID are required")
 		os.Exit(1)
