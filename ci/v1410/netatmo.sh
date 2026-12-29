@@ -89,7 +89,29 @@ for p in [*root.glob('notification-*.pem'),root/'internal.key']:
  assert s.st_uid==0 and stat.S_IMODE(s.st_mode)==0o600,p.name
 PYOWN
 note 'PASS native Linux private file ownership (broker 1883:1883; root-only notification identities)'
-step pull-official-images docker compose pull
+# Registry pulls are external, transient failures occurred before any test.
+# Retry only the original immutable Compose image references, never substitute
+# an image or tag. Emit only fixed classes, not registry logs/auth details.
+STAGE=pull-official-images
+note "START $STAGE"
+pull_rc=1
+for attempt in 1 2 3; do
+  if docker compose pull > "$BASE/private/pull-official-images.log" 2>&1; then
+    pull_rc=0; break
+  else
+    pull_rc=$?
+  fi
+  python3 - "$BASE/private/pull-official-images.log" "$attempt" <<'PYREG' >> "$E"
+import pathlib,re,sys
+log=pathlib.Path(sys.argv[1]).read_text(errors='replace')
+classes={'network-timeout':r'i/o timeout|context deadline exceeded|connection reset|temporary failure|TLS handshake timeout|unexpected EOF','registry-throttled':r'too many requests|rate limit|429','registry-unavailable':r'502|503|504|service unavailable|gateway timeout','auth-denied':r'unauthorized|denied|authentication required','missing-image':r'manifest unknown|not found','disk-capacity':r'no space left on device'}
+found=[k for k,v in classes.items() if re.search(v,log,re.I)]
+print('DIAG registry pull attempt',sys.argv[2],','.join(found) or 'unclassified')
+PYREG
+  if ((attempt<3)); then sleep "$((attempt*15))"; fi
+done
+((pull_rc==0)) || exit "$pull_rc"
+note "PASS $STAGE"
 if [[ "${TP819_COMMAND_CONTROL_GATE:-0}" == 1 ]]; then
   STAGE=candidate-backend-image
   [[ "${TP819_CANDIDATE_BACKEND_IMAGE:-}" == "$TP819_PROJECT-backend:owner" ]]
@@ -228,7 +250,16 @@ step refresh-broker-scope python3 tools/scope_sync.py once --stack-dir "$PWD"
 # The stock scope refresh recreates Mosquitto; native platform health includes
 # a real connected/resubscribed MQTT client and worker. Require a fresh sample
 # before the first 15-minute-budget provider reading; do not fake data/retries.
-step wait-real-platform-mqtt-ready python3 "$CI/wait_mqtt_ready.py"
+STAGE=wait-real-platform-mqtt-ready
+note "START $STAGE"
+if python3 "$CI/wait_mqtt_ready.py" > "$BASE/private/$STAGE.log" 2>&1; then
+  grep '^PASS actual post-scope-refresh native subscriber and worker healthy$' "$BASE/private/$STAGE.log" >> "$E"
+  note "PASS $STAGE"
+else
+  rc=$?
+  grep -E '^DIAG mqtt-readiness (http-(403|404|5[0-9][0-9])|transport|shape|no-new-sample|fresh-(mqtt|worker|database|redis)-(ok|warning|critical|unknown|missing)) [0-9]{1,3}$' "$BASE/private/$STAGE.log" >> "$E" || true
+  exit "$rc"
+fi
 # The official installation's broker scope restarts after native device import;
 # restart only this isolated actual Agent-owned connector to resume first polling.
 STAGE=connector-reconcile
