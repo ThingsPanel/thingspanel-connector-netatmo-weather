@@ -251,7 +251,7 @@ set +e
 python3 "$CI/netatmo_acceptance.py" import > "$BASE/private/import.log" 2>&1
 rc=$?
 set -e
-grep '^PASS actual native login/' "$BASE/private/import.log" >> "$E" || true
+grep '^PASS actual native' "$BASE/private/import.log" >> "$E" || true
 python3 "$CI/diagnostics.py" "$BASE/private/import.log" >> "$E"
 if ((rc)); then exit "$rc"; fi
 # Do not force a scope refresh, restart or alter the production poll budget.

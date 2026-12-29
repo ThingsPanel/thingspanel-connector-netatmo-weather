@@ -43,6 +43,9 @@ if stage=='import':
     # Optional Thing Model. Native import did not take a vendor credential or arbitrary config.
     # Existing platform telemetry accepts dynamic values; verify on original API first, no model write needed by this candidate.
     state.update(device_id=ident,device_number=num);save_private('netatmo-access-private.json',state)
+    if os.environ.get('TP819_NETATMO_MODEL')=='1':
+        from netatmo_model import create_and_bind
+        state['config_id']=create_and_bind(tenant,ident);save_private('netatmo-access-private.json',state)
     print('PASS actual native login/owner authorization-code flow over isolated verified TLS, discovery/import duplicate and wrong owner/number denied')
 elif stage=='readback':
     expected={'temperature_c':21.5,'humidity_pct':47,'co2_ppm':550,'pressure_hpa':1012,'noise_db':35}
@@ -77,6 +80,9 @@ elif stage=='readback':
     previous=request('import',{**access,'device_number':state['device_number']})
     assert previous['device_id']==ident and not previous['created']
     print('PASS actual native disconnect and explicit reconnect preserve same device plus actual MQTT history')
+    if 'config_id' in state:
+        assert api('GET','/api/v1/device/detail/'+ident,tenant)['device_config_id']==state['config_id']
+        print('PASS actual native model association preserved through reconnect')
     # A reauthorized existing binding must eventually deliver a fresh sample
     # itself. Compare platform-owned wall-clock timestamps, not a broker ACK.
     # The 15-minute production poll budget stays unchanged.

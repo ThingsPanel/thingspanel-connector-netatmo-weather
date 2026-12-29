@@ -1,0 +1,152 @@
+{
+  "model": {
+    "name": "Netatmo NAMain 室内气象站",
+    "fields": [
+      {
+        "kind": "TELEMETRY",
+        "identifier": "temperature_c",
+        "nameI18n": {
+          "default": "室内温度",
+          "locales": {
+            "en-US": "Indoor temperature"
+          }
+        },
+        "access": {
+          "read": true,
+          "write": false,
+          "observe": true
+        },
+        "valueType": {
+          "kind": "NUMBER",
+          "constraint": {
+            "min": -80,
+            "max": 100
+          }
+        },
+        "unit": "°C"
+      },
+      {
+        "kind": "TELEMETRY",
+        "identifier": "humidity_pct",
+        "nameI18n": {
+          "default": "相对湿度",
+          "locales": {
+            "en-US": "Relative humidity"
+          }
+        },
+        "access": {
+          "read": true,
+          "write": false,
+          "observe": true
+        },
+        "valueType": {
+          "kind": "NUMBER",
+          "constraint": {
+            "min": 0,
+            "max": 100
+          }
+        },
+        "unit": "%"
+      },
+      {
+        "kind": "TELEMETRY",
+        "identifier": "co2_ppm",
+        "nameI18n": {
+          "default": "二氧化碳",
+          "locales": {
+            "en-US": "Carbon dioxide"
+          }
+        },
+        "access": {
+          "read": true,
+          "write": false,
+          "observe": true
+        },
+        "valueType": {
+          "kind": "NUMBER",
+          "constraint": {
+            "min": 0,
+            "max": 100000
+          }
+        },
+        "unit": "ppm"
+      },
+      {
+        "kind": "TELEMETRY",
+        "identifier": "pressure_hpa",
+        "nameI18n": {
+          "default": "气压",
+          "locales": {
+            "en-US": "Atmospheric pressure"
+          }
+        },
+        "access": {
+          "read": true,
+          "write": false,
+          "observe": true
+        },
+        "valueType": {
+          "kind": "NUMBER",
+          "constraint": {
+            "min": 0,
+            "max": 2000
+          }
+        },
+        "unit": "hPa"
+      },
+      {
+        "kind": "TELEMETRY",
+        "identifier": "noise_db",
+        "nameI18n": {
+          "default": "噪声",
+          "locales": {
+            "en-US": "Noise"
+          }
+        },
+        "access": {
+          "read": true,
+          "write": false,
+          "observe": true
+        },
+        "valueType": {
+          "kind": "NUMBER",
+          "constraint": {
+            "min": 0,
+            "max": 150
+          }
+        },
+        "unit": "dB"
+      },
+      {
+        "kind": "TELEMETRY",
+        "identifier": "observed_at",
+        "nameI18n": {
+          "default": "观测时间",
+          "locales": {
+            "en-US": "Observation timestamp"
+          }
+        },
+        "access": {
+          "read": true,
+          "write": false,
+          "observe": true
+        },
+        "valueType": {
+          "kind": "STRING"
+        }
+      }
+    ]
+  },
+  "resources": {
+    "profile": {
+      "author": "ThingsPanel",
+      "brand": "Netatmo",
+      "modelNumber": "NAMain",
+      "tags": [],
+      "cover": "",
+      "version": "1.0.0"
+    },
+    "appChartConfig": null,
+    "webChartConfig": null
+  }
+}

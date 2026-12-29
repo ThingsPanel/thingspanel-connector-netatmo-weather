@@ -1,6 +1,11 @@
 name: Netatmo owned weather through official Agent and authenticated native telemetry (review only)
 on:
   workflow_dispatch:
+    inputs:
+      model:
+        description: 'Create and bind the actual native NAMain model before collection'
+        type: boolean
+        default: true
   push:
     branches: [review/native-broker-runtime-20261229]
     paths: ['.github/workflows/review-netatmo-native-ce.yml','ci/v1410/**']
@@ -62,6 +67,8 @@ jobs:
           # Build the matching reviewed native service code, not the release 1.4.9 legacy auth image.
           (cd encore-api && encore build docker "$TP819_PROJECT-encore:native-owner" --arch=amd64 --services=authn,thingmodel,devicemetadata,connectorcatalog,automation,notification,platformconfig --skip-config)
       - name: Actual isolated platform acceptance (no publication)
+        env:
+          TP819_NETATMO_MODEL: ${{ (github.event_name == 'push' || inputs.model) && '1' || '0' }}
         run: |
           export TP819_LAB_DIR="$RUNNER_TEMP/$TP819_PROJECT/stack"
           export TP819_EVIDENCE="$RUNNER_TEMP/$TP819_PROJECT/evidence"
@@ -73,7 +80,7 @@ jobs:
           # identities must also be owned by root for cap_drop: ALL containers.
           # Use the disposable runner's root install path, not permissive chmod.
           rc=0
-          sudo env "PATH=$PATH" "GITHUB_ACTIONS=$GITHUB_ACTIONS" "RUNNER_OS=$RUNNER_OS" "RUNNER_ARCH=$RUNNER_ARCH" "RUNNER_TEMP=$RUNNER_TEMP" "TP819_PROJECT=$TP819_PROJECT" "TP819_LAB_DIR=$TP819_LAB_DIR" "TP819_EVIDENCE=$TP819_EVIDENCE" "TP819_COMMAND_CONTROL_GATE=$TP819_COMMAND_CONTROL_GATE" "TP819_CANDIDATE_BACKEND_IMAGE=$TP819_CANDIDATE_BACKEND_IMAGE" "TP819_NATIVE_AUTH_IMAGE=$TP819_NATIVE_AUTH_IMAGE" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" bash ci/v1410/netatmo.sh || rc=$?
+          sudo env "PATH=$PATH" "GITHUB_ACTIONS=$GITHUB_ACTIONS" "RUNNER_OS=$RUNNER_OS" "RUNNER_ARCH=$RUNNER_ARCH" "RUNNER_TEMP=$RUNNER_TEMP" "TP819_PROJECT=$TP819_PROJECT" "TP819_LAB_DIR=$TP819_LAB_DIR" "TP819_EVIDENCE=$TP819_EVIDENCE" "TP819_COMMAND_CONTROL_GATE=$TP819_COMMAND_CONTROL_GATE" "TP819_CANDIDATE_BACKEND_IMAGE=$TP819_CANDIDATE_BACKEND_IMAGE" "TP819_NATIVE_AUTH_IMAGE=$TP819_NATIVE_AUTH_IMAGE" "TP819_NETATMO_MODEL=$TP819_NETATMO_MODEL" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" bash ci/v1410/netatmo.sh || rc=$?
           # Hand only the sanitized artifact and its directories back to runner.
           if sudo test -f "$TP819_EVIDENCE/acceptance.txt"; then
             sudo chown "$(id -u):$(id -g)" "$(dirname "$TP819_LAB_DIR")" "$TP819_EVIDENCE" "$TP819_EVIDENCE/acceptance.txt"
