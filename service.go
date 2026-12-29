@@ -14,18 +14,20 @@ import (
 )
 
 type handler struct {
-	info      sdk.ConnectorInfo
-	mu        sync.RWMutex
-	bound     map[string]map[string]any // platform device ID -> merged service and device config
-	tokens    map[string]string
-	clients   map[string]mqtt.Client
-	reconcile chan struct{}
-	broker    *sdk.PlatformClient
-	managed   bool
+	info          sdk.ConnectorInfo
+	mu            sync.RWMutex
+	bound         map[string]map[string]any // platform device ID -> merged service and device config
+	tokens        map[string]string
+	clients       map[string]mqtt.Client
+	reconcile     chan struct{}
+	telemetryWake chan struct{}
+	nextPoll      map[string]time.Time
+	broker        *sdk.PlatformClient
+	managed       bool
 }
 
 func newHandler(info sdk.ConnectorInfo) *handler {
-	return &handler{info: info, bound: map[string]map[string]any{}, tokens: map[string]string{}, clients: map[string]mqtt.Client{}, reconcile: make(chan struct{}, 1), broker: sdk.NewPlatformClient(info, nil), managed: getenv("NETATMO_NATIVE_BROKER_REVIEW") == "true" && info.ServiceIdentifier == "netatmo-weather"}
+	return &handler{info: info, bound: map[string]map[string]any{}, tokens: map[string]string{}, clients: map[string]mqtt.Client{}, reconcile: make(chan struct{}, 1), telemetryWake: make(chan struct{}, 1), nextPoll: map[string]time.Time{}, broker: sdk.NewPlatformClient(info, nil), managed: getenv("NETATMO_NATIVE_BROKER_REVIEW") == "true" && info.ServiceIdentifier == "netatmo-weather"}
 }
 
 func (h *handler) FormConfig(context.Context) (sdk.FormConfig, error) {
@@ -67,11 +69,17 @@ func (h *handler) OnConfigUpdate(ctx context.Context, req sdk.ConfigUpdateReques
 func (h *handler) applyBinding(deviceID, username string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.tokens[deviceID] != username {
+	previous, exists := h.tokens[deviceID]
+	if !exists || previous != username {
 		if client := h.clients[deviceID]; client != nil {
 			client.Disconnect(250)
 		}
 		delete(h.clients, deviceID)
+		delete(h.nextPoll, deviceID)
+		select {
+		case h.telemetryWake <- struct{}{}:
+		default:
+		}
 	}
 	h.bound[deviceID] = map[string]any{"device_id": deviceID}
 	h.tokens[deviceID] = username
@@ -81,6 +89,7 @@ func (h *handler) OnDeviceDelete(_ context.Context, req sdk.DeviceDeleteRequest)
 	defer h.mu.Unlock()
 	delete(h.bound, req.DeviceID)
 	delete(h.tokens, req.DeviceID)
+	delete(h.nextPoll, req.DeviceID)
 	if c := h.clients[req.DeviceID]; c != nil {
 		c.Disconnect(250)
 	}
@@ -123,7 +132,7 @@ func (h *handler) snapshot() (map[string]map[string]any, map[string]string) {
 }
 
 func (h *handler) runTelemetry(ctx context.Context) {
-	ticker := time.NewTicker(900 * time.Second)
+	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for {
 		select {
@@ -136,6 +145,8 @@ func (h *handler) runTelemetry(ctx context.Context) {
 			return
 		case <-ticker.C:
 			h.publishTelemetry(ctx)
+		case <-h.telemetryWake:
+			h.publishTelemetry(ctx)
 		}
 	}
 }
@@ -146,6 +157,9 @@ func (h *handler) publishTelemetry(ctx context.Context) {
 	}
 	configs, tokens := h.snapshot()
 	for deviceID, cfg := range configs {
+		if !h.reservePoll(deviceID, tokens[deviceID], time.Now()) {
+			continue
+		}
 		result, err := h.poll(ctx, deviceID)
 		if err != nil {
 			if sdk.IsAuthFailure(err) {
@@ -182,6 +196,19 @@ func (h *handler) publishTelemetry(ctx context.Context) {
 		h.mu.Unlock()
 	}
 }
+
+// The first authorized binding is sampled immediately. Reconciliation and
+// repeated owner clicks cannot force provider polling more often than 15 min.
+func (h *handler) reservePoll(id, username string, now time.Time) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if username == "" || h.tokens[id] != username || now.Before(h.nextPoll[id]) {
+		return false
+	}
+	h.nextPoll[id] = now.Add(15 * time.Minute)
+	return true
+}
+
 func (h *handler) mqttClient(deviceID, token string) mqtt.Client {
 	h.mu.Lock()
 	defer h.mu.Unlock()

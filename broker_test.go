@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	mqtt "github.com/eclipse/paho.mqtt.golang"
 	sdk "github.com/thingspanel/device-connector-sdk-go"
 )
 
@@ -163,7 +164,7 @@ func TestCrossRepositoryManagedFixture(t *testing.T) {
 		t.Fatal("isolated fixture required")
 	}
 	t.Setenv("NETATMO_NATIVE_BROKER_REVIEW", "true")
-	info := sdk.ConnectorInfo{ServiceIdentifier: "netatmo-weather", InstanceID: "netatmo-weather-1", BackendURL: url, RuntimeToken: tok}
+	info := sdk.ConnectorInfo{ServiceIdentifier: "netatmo-weather", InstanceID: "netatmo-weather-1", BackendURL: url, RuntimeToken: tok, MQTTBroker: getenv("TP_NETATMO_FIXTURE_MQTT")}
 	h := newHandler(info)
 	ctx := context.Background()
 	if e := reconcileOnce(ctx, nil, h); e != nil {
@@ -185,5 +186,69 @@ func TestCrossRepositoryManagedFixture(t *testing.T) {
 	if _, e = h.poll(ctx, "device-b"); e == nil {
 		t.Fatal("foreign device admitted")
 	}
+	if info.MQTTBroker != "" {
+		if info.MQTTBroker != "tcp://127.0.0.1:18883" {
+			t.Fatal("isolated fixture only")
+		}
+		received := make(chan []byte, 2)
+		observer := mqtt.NewClient(mqtt.NewClientOptions().AddBroker(info.MQTTBroker).SetClientID("isolated-netatmo-observer"))
+		if x := observer.Connect(); !x.WaitTimeout(5*time.Second) || x.Error() != nil {
+			t.Fatal("MQTT connection")
+		}
+		defer observer.Disconnect(250)
+		if x := observer.Subscribe("devices/telemetry", 1, func(_ mqtt.Client, m mqtt.Message) { received <- append([]byte(nil), m.Payload()...) }); !x.WaitTimeout(5*time.Second) || x.Error() != nil {
+			t.Fatal("MQTT subscribe")
+		}
+		// First authorized binding must wake sampling now rather than wait 15 min.
+		runCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		go h.runTelemetry(runCtx)
+		select {
+		case raw := <-received:
+			var fields map[string]any
+			if json.Unmarshal(raw, &fields) != nil || fields["temperature_c"] != 21.5 || fields["humidity_pct"] != 47.0 || len(fields) != 3 {
+				t.Fatal("actual MQTT payload")
+			}
+			if _, e := time.Parse(time.RFC3339Nano, fields["observed_at"].(string)); e != nil {
+				t.Fatal("timestamp")
+			}
+		case <-time.After(8 * time.Second):
+			t.Fatal("first binding did not publish immediately")
+		}
+		h.publishTelemetry(ctx)
+		select {
+		case <-received:
+			t.Fatal("duplicate/too fast provider poll")
+		case <-time.After(300 * time.Millisecond):
+		}
+		t.Log("PASS real MQTT broker receives bound station first readings immediately; repeated sync does not resample")
+	}
 	t.Log("PASS exact connector SDK binary against actual backend managed identity and TLS PG/Redis fixture, 21.5 C / 47 percent humidity, bound inventory and foreign rejection")
+}
+
+func TestInitialPollScheduling(t *testing.T) {
+	h := newHandler(sdk.ConnectorInfo{})
+	h.applyBinding("device", "username")
+	select {
+	case <-h.telemetryWake:
+	default:
+		t.Fatal("no initial wake")
+	}
+	now := time.Now()
+	if !h.reservePoll("device", "username", now) || h.reservePoll("device", "username", now.Add(time.Minute)) {
+		t.Fatal("poll interval")
+	}
+	h.applyBinding("device", "username")
+	select {
+	case <-h.telemetryWake:
+		t.Fatal("repeat inventory woke provider")
+	default:
+	}
+	if !h.reservePoll("device", "username", now.Add(15*time.Minute)) {
+		t.Fatal("poll did not resume")
+	}
+	_ = h.OnDeviceDelete(context.Background(), sdk.DeviceDeleteRequest{DeviceID: "device"})
+	if h.reservePoll("device", "username", now.Add(time.Hour)) {
+		t.Fatal("removed binding polled")
+	}
 }
