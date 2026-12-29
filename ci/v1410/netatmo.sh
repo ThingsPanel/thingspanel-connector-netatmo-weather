@@ -237,5 +237,8 @@ rc=$?
 set -e
 grep '^PASS actual\|^PASS original' "$BASE/private/readback.log" >> "$E" || true
 python3 "$CI/diagnostics.py" "$BASE/private/readback.log" >> "$E"
-if ((rc)); then exit "$rc"; fi
+if ((rc)); then
+  python3 "$CI/telemetry_diagnostics.py" >> "$E" 2> "$BASE/private/telemetry-diagnostics.log" || note 'DIAG telemetry classification unavailable'
+  exit "$rc"
+fi
 note 'PASS complete candidate native Netatmo chain, synthetic vendor only; no production publish'

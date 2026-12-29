@@ -27,14 +27,14 @@ func startReconciliation(ctx context.Context, platform *sdk.PlatformClient, h *h
 	for {
 		if err := reconcileOnce(ctx, platform, h); err != nil {
 			if sdk.IsAuthFailure(err) {
-				slog.Error("reconciliation stopped: managed runtime identity rejected")
+				slog.Error("netatmo_stage=managed-rejected")
 				current, _ := h.snapshot()
 				for id := range current {
 					_ = h.OnDeviceDelete(ctx, sdk.DeviceDeleteRequest{DeviceID: id})
 				}
 				return
 			}
-			slog.Warn("binding reconciliation failed", "error", err)
+			slog.Warn("netatmo_stage=managed-unavailable")
 		}
 		select {
 		case <-ctx.Done():
@@ -53,6 +53,12 @@ func reconcileOnce(ctx context.Context, _ *sdk.PlatformClient, h *handler) error
 			_ = h.OnDeviceDelete(ctx, sdk.DeviceDeleteRequest{DeviceID: id})
 		}
 		return err
+	}
+	previous, _ := h.snapshot()
+	if len(rows) == 0 && len(previous) != 0 {
+		slog.Info("netatmo_stage=managed-inventory-empty")
+	} else if len(rows) > 0 && len(previous) == 0 {
+		slog.Info("netatmo_stage=managed-inventory-bound")
 	}
 	seen := map[string]bool{}
 	for _, binding := range rows {

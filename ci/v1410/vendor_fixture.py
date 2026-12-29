@@ -13,11 +13,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # These strings are deliberately synthetic and impossible real credentials.
         expect={'grant_type':['authorization_code'],'code':['isolated-weather-code'],'client_id':['isolated-weather-app'],'client_secret':['isolated-weather-secret'],'scope':['read_station'],'redirect_uri':['https://panel.example.invalid/service-access/netatmo-return']}
         if q!=expect: return self.response(400,{'error':'fixture rejected'})
+        print('token-accepted',flush=True)
         self.response(200,{'access_token':'isolated-weather-access','refresh_token':'isolated-weather-refresh','expires_in':10800,'scope':['read_station']})
     def do_GET(self):
         u=urllib.parse.urlparse(self.path)
         if u.path!='/api/getstationsdata' or urllib.parse.parse_qs(u.query).get('device_id')!=['aa:bb:cc:dd:ee:ff'] or self.headers.get('Authorization')!='Bearer isolated-weather-access':
+            print('station-rejected',flush=True)
             return self.response(403,{})
+        print('station-accepted',flush=True)
         self.response(200,{'status':'ok','body':{'devices':[{'_id':'aa:bb:cc:dd:ee:ff','type':'NAMain','read_only':False,'reachable':True,'dashboard_data':{'time_utc':int(time.time()),'Temperature':21.5,'Humidity':47,'CO2':550,'Pressure':1012,'Noise':35}}]}})
 server=http.server.ThreadingHTTPServer(('0.0.0.0',443),Handler)
 ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

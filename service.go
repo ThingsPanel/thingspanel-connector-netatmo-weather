@@ -7,6 +7,7 @@ import (
 	"fmt"
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 	sdk "github.com/thingspanel/device-connector-sdk-go"
+	"log/slog"
 
 	"strings"
 	"sync"
@@ -165,12 +166,15 @@ func (h *handler) publishTelemetry(ctx context.Context) {
 		result, err := h.poll(ctx, deviceID)
 		if err != nil {
 			if sdk.IsAuthFailure(err) {
+				slog.Warn("netatmo_stage=weather-poll-denied")
 				_ = h.OnDeviceDelete(ctx, sdk.DeviceDeleteRequest{DeviceID: deviceID})
 				continue
 			}
+			slog.Warn("netatmo_stage=weather-poll-unavailable")
 			// Unknown transport/rotation is not proof the physical station went offline. No stale publish.
 			continue
 		}
+		slog.Info("netatmo_stage=weather-poll-succeeded")
 		values := map[string]any{}
 		for k, v := range result.Values {
 			values[k] = *v
@@ -187,9 +191,11 @@ func (h *handler) publishTelemetry(ctx context.Context) {
 		}
 		t := m.Publish("devices/telemetry", 1, false, payload)
 		if !t.WaitTimeout(5*time.Second) || t.Error() != nil {
+			slog.Warn("netatmo_stage=weather-publish-failed")
 			h.mu.Unlock()
 			continue
 		}
+		slog.Info("netatmo_stage=weather-publish-confirmed")
 		m.Publish("devices/status/"+deviceID, 1, false, []byte("1")).WaitTimeout(5 * time.Second)
 		h.mu.Unlock()
 	}
@@ -241,8 +247,10 @@ func (h *handler) mqttClient(deviceID, token string) mqtt.Client {
 	c := mqtt.NewClient(opts)
 	t := c.Connect()
 	if !t.WaitTimeout(6*time.Second) || t.Error() != nil {
+		slog.Warn("netatmo_stage=mqtt-connect-failed")
 		return nil
 	}
+	slog.Info("netatmo_stage=mqtt-connected")
 	h.clients[deviceID] = c
 	return c
 }
