@@ -24,7 +24,7 @@ jobs:
           cache: false
       - name: Build exact disposable community backend candidate
         env:
-          BACKEND_COMMIT: 28a82d62a00aa6e182d44755f929f0fb62b373fb
+          BACKEND_COMMIT: 1976e53c3f11f569ad211728c53828dad73cd0c8
         run: |
           set -euo pipefail
           src="$RUNNER_TEMP/owner-backend-src"

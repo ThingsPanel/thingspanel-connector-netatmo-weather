@@ -61,6 +61,21 @@ elif stage=='readback':
         assert any(r.get('key')==k and r.get('value')==v for r in rows)
     status=api('GET','/api/v1/device/online/status/'+ident,tenant);assert status.get('is_online')==1
     print('PASS original authenticated MQTT broker + platform current/history/online exact five synthetic weather points')
+    access={'access_id':state['access_id']}
+    denied('disconnect',access,admin)
+    stopped=request('disconnect',access);assert stopped['status']=='reauthorization_required'
+    assert request('disconnect',access)['action']=='reconnect'
+    # A consent disconnect must preserve real native device and actual stored history.
+    for k,v in expected.items():
+        rows=api('GET','/api/v1/telemetry/datas/history',tenant,query={'device_id':ident,'key':k,'start_time':now-600,'end_time':now+2})
+        assert any(r.get('key')==k and r.get('value')==v for r in rows)
+    start=request('connect',access);u=urllib.parse.urlparse(start['authorize_url']);q=urllib.parse.parse_qs(u.query)
+    assert u.scheme=='https' and u.hostname=='api.netatmo.com'
+    assert request('finish',{'state':q['state'][0],'code':'isolated-weather-code'})['status']=='authorized'
+    assert request('discover',access)['list'][0]['is_bind']
+    previous=request('import',{**access,'device_number':state['device_number']})
+    assert previous['device_id']==ident and not previous['created']
+    print('PASS actual native disconnect and explicit reconnect preserve same device plus actual MQTT history')
     api('DELETE','/api/v1/device/'+ident,tenant)
     assert not request('discover',{'access_id':state['access_id']})['list'][0]['is_bind']
     print('PASS actual native device deletion removes authorized binding')
