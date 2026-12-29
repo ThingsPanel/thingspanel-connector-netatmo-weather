@@ -20,5 +20,4 @@ timestamp with read/observe access, never write. See the Chinese [setup and
 configuration guide](docs/netatmo-namain/GUIDE.md). The review workflow now tests
 the actual native create/publish/device-configuration binding APIs on the same
 imported device and checks the association persists after explicit reconnect.
-No template snapshot is fabricated or sent to the market. The current results
-remain pending until a real model-bound acceptance passes.
+No template snapshot is fabricated or sent to the market. [Model-bound actual acceptance 52577449581](https://github.com/ThingsPanel/thingspanel-connector-netatmo-weather/actions/runs/52577449581) passed native six-field creation/publish/binding and preservation of that exact device configuration after reauthorization. No market export/import or real physical vendor acceptance yet.
