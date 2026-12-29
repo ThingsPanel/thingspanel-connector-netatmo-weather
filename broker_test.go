@@ -170,10 +170,15 @@ func TestCrossRepositoryManagedFixture(t *testing.T) {
 		t.Fatal("actual managed inventory unavailable", e)
 	}
 	cfg, tokens := h.snapshot()
-	if len(cfg) != 1 || tokens["device-a"] != "device-a-mqtt-username" {
+	device, username := getenv("TP_NETATMO_FIXTURE_DEVICE"), getenv("TP_NETATMO_FIXTURE_MQTT_USERNAME")
+	if device == "" {
+		device = "device-a"
+		username = "device-a-mqtt-username"
+	}
+	if len(cfg) != 1 || tokens[device] != username {
 		t.Fatal("expected exact bound inventory")
 	}
-	sample, e := h.poll(ctx, "device-a")
+	sample, e := h.poll(ctx, device)
 	if e != nil || len(sample.Values) != 2 || *sample.Values["temperature_c"] != 21.5 || *sample.Values["humidity_pct"] != 47 {
 		t.Fatal("actual broker telemetry unavailable", e)
 	}
