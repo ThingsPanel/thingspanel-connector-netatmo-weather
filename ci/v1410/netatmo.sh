@@ -35,6 +35,9 @@ PYDIAG
     (cd "$TP819_LAB_DIR" && docker compose ps --format '{{.Service}} {{.State}} {{.Health}}') 2>/dev/null >> "$E"
   fi
   # Runner is ephemeral; stopping only this uniquely named disposable stack.
+  if [[ -f "$TP819_LAB_DIR/tools/scope_sync.py" ]]; then
+    python3 "$TP819_LAB_DIR/tools/scope_sync.py" stop --state-dir "$TP819_LAB_DIR/.tp-agent" >/dev/null 2>&1 || true
+  fi
   docker rm -f "$TP819_PROJECT-simulator" > /dev/null 2>&1 || true
   docker rm -f "tp-agent-$TP819_PROJECT" > /dev/null 2>&1 || true
   if [[ -f "$TP819_LAB_DIR/docker-compose.yml" && -f "$TP819_LAB_DIR/.env" ]]; then
@@ -238,6 +241,11 @@ step refresh-gateway docker compose restart frontend
 STAGE=private-migration
 docker compose exec -T postgres psql -U postgres -d ThingsPanel -Atqc "SELECT to_regclass('public.service_access_netatmo_binding') IS NOT NULL" | grep -qx t
 note 'PASS review migration on actual candidate platform database'
+# Verify an uninterrupted actual connector through the original host scope watcher.
+# It must not need a manual restart or changed provider polling interval.
+step snapshot-live-agent-connector python3 "$CI/connector_lifetime.py" record "$IMAGE"
+step start-official-scope-watcher python3 tools/scope_sync.py ensure --stack-dir "$PWD" --state-dir "$PWD/.tp-agent"
+
 STAGE=real-native-connect-import
 set +e
 python3 "$CI/netatmo_acceptance.py" import > "$BASE/private/import.log" 2>&1
@@ -246,25 +254,9 @@ set -e
 grep '^PASS actual native login/' "$BASE/private/import.log" >> "$E" || true
 python3 "$CI/diagnostics.py" "$BASE/private/import.log" >> "$E"
 if ((rc)); then exit "$rc"; fi
-step refresh-broker-scope python3 tools/scope_sync.py once --stack-dir "$PWD"
-# The stock scope refresh recreates Mosquitto; native platform health includes
-# a real connected/resubscribed MQTT client and worker. Require a fresh sample
-# before the first 15-minute-budget provider reading; do not fake data/retries.
-STAGE=wait-real-platform-mqtt-ready
-note "START $STAGE"
-if python3 "$CI/wait_mqtt_ready.py" > "$BASE/private/$STAGE.log" 2>&1; then
-  grep '^PASS actual post-scope-refresh native subscriber and worker healthy$' "$BASE/private/$STAGE.log" >> "$E"
-  note "PASS $STAGE"
-else
-  rc=$?
-  grep -E '^DIAG mqtt-readiness (http-(403|404|5[0-9][0-9])|transport|shape|no-new-sample|fresh-(mqtt|worker|database|redis)-(ok|warning|critical|unknown|missing)) [0-9]{1,3}$' "$BASE/private/$STAGE.log" >> "$E" || true
-  exit "$rc"
-fi
-# The official installation's broker scope restarts after native device import;
-# restart only this isolated actual Agent-owned connector to resume first polling.
-STAGE=connector-reconcile
-python3 "$CI/restart_connector.py" "$IMAGE" > "$BASE/private/connector-reconcile.log" 2>&1
-note 'PASS existing official Agent-created container restarted with same exact image after broker scope refresh'
+# Do not force a scope refresh, restart or alter the production poll budget.
+# The stock watcher must admit this newly imported tenant device itself.
+# The actual first or next 15-minute poll must reach original platform storage.
 STAGE=actual-mqtt-current-history
 set +e
 python3 "$CI/netatmo_acceptance.py" readback > "$BASE/private/readback.log" 2>&1
@@ -276,4 +268,6 @@ if ((rc)); then
   python3 "$CI/telemetry_diagnostics.py" >> "$E" 2> "$BASE/private/telemetry-diagnostics.log" || note 'DIAG telemetry classification unavailable'
   exit "$rc"
 fi
+step unchanged-agent-connector-lifetime python3 "$CI/connector_lifetime.py" verify "$IMAGE"
+note 'PASS actual same original Agent process through automatic scope refresh and reconnect, no manual restart'
 note 'PASS complete candidate native Netatmo chain, synthetic vendor only; no production publish'

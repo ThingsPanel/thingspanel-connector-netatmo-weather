@@ -1,6 +1,6 @@
 """Exercise the reviewer candidate via browser-equivalent native session and actual product APIs."""
 from lab_api import *
-import sys
+import sys, datetime
 stage=sys.argv[1]
 admin,tenant=init()
 state=read_private('netatmo-access-private.json')
@@ -47,7 +47,7 @@ if stage=='import':
 elif stage=='readback':
     expected={'temperature_c':21.5,'humidity_pct':47,'co2_ppm':550,'pressure_hpa':1012,'noise_db':35}
     ident=state['device_id']
-    for i in range(60):
+    for i in range(240):
         try:
             data=api('GET','/api/v1/telemetry/datas/current/'+ident,tenant)
             fields={row.get('key'):row.get('value') for row in data if row.get('ts') is not None}
@@ -73,9 +73,27 @@ elif stage=='readback':
     assert u.scheme=='https' and u.hostname=='api.netatmo.com'
     assert request('finish',{'state':q['state'][0],'code':'isolated-weather-code'})['status']=='authorized'
     assert request('discover',access)['list'][0]['is_bind']
+    reconnect_at=datetime.datetime.now(datetime.timezone.utc)
     previous=request('import',{**access,'device_number':state['device_number']})
     assert previous['device_id']==ident and not previous['created']
     print('PASS actual native disconnect and explicit reconnect preserve same device plus actual MQTT history')
+    # A reauthorized existing binding must eventually deliver a fresh sample
+    # itself. Compare platform-owned wall-clock timestamps, not a broker ACK.
+    # The 15-minute production poll budget stays unchanged.
+    for i in range(240):
+        try:
+            data=api('GET','/api/v1/telemetry/datas/current/'+ident,tenant)
+            fresh={row.get('key'):row.get('value') for row in data if row.get('ts') is not None and datetime.datetime.fromisoformat(row['ts'].replace('Z','+00:00'))>reconnect_at}
+            if all(fresh.get(k)==v for k,v in expected.items()):break
+        except (RuntimeError,ValueError,TypeError,AttributeError): pass
+        time.sleep(5)
+    else:raise RuntimeError('actual resumed telemetry timeout after native reconnect')
+    now=int(time.time())
+    for k,v in expected.items():
+        rows=api('GET','/api/v1/telemetry/datas/history',tenant,query={'device_id':ident,'key':k,'start_time':int(reconnect_at.timestamp()),'end_time':now+2})
+        # Distinguish the current fresh readback from the pre-disconnect sample.
+        assert any(r.get('key')==k and r.get('value')==v for r in rows)
+    print('PASS actual freshly timestamped current and history after reauthorization, unchanged production poll interval')
     api('DELETE','/api/v1/device/'+ident,tenant)
     assert not request('discover',{'access_id':state['access_id']})['list'][0]['is_bind']
     print('PASS actual native device deletion removes authorized binding')
