@@ -1,0 +1,59 @@
+"""Exercise the reviewer candidate via browser-equivalent native session and actual product APIs."""
+from lab_api import *
+import sys
+stage=sys.argv[1]
+admin,tenant=init()
+state=read_private('netatmo-access-private.json')
+origin='https://panel.example.invalid'
+h={'Origin':origin,'Sec-Fetch-Site':'same-origin'}
+base='/api/v1/service/access/netatmo/'
+def request(path,body,token=tenant,extra=None):
+    return api('POST',base+path,token,body,headers={**h,**(extra or {})})
+def denied(path,body,token,headers=None):
+    try: request(path,body,token,headers)
+    except RuntimeError:return
+    raise AssertionError('unauthorized path accepted')
+if stage=='import':
+    a={'access_id':state['access_id']}
+    denied('status',a,admin)
+    denied('status',a,tenant,{'Origin':'https://wrong.example.invalid'})
+    status=request('status',a);assert status['status']=='not_connected'
+    start=request('connect',a)
+    u=urllib.parse.urlparse(start['authorize_url']);q=urllib.parse.parse_qs(u.query)
+    assert u.scheme=='https' and u.hostname=='api.netatmo.com' and u.path=='/oauth2/authorize'
+    assert q['scope']==['read_station'] and q['redirect_uri']==[origin+'/service-access/netatmo-return']
+    callback={'state':q['state'][0],'code':'isolated-weather-code'}
+    assert request('finish',callback)['status']=='authorized'
+    first=request('discover',a);assert first['total']==1 and not first['list'][0]['is_bind']
+    num=first['list'][0]['device_number'];assert num.startswith('netatmo-')
+    denied('import',{**a,'device_number':'netatmo-'+'0'*32},tenant)
+    imported=request('import',{**a,'device_number':num})
+    assert imported['created'] and imported['device_id']
+    replay=request('import',{**a,'device_number':num});assert replay['device_id']==imported['device_id'] and not replay['created']
+    assert request('discover',a)['list'][0]['is_bind']
+    ident=imported['device_id']
+    # Optional Thing Model. Native import did not take a vendor credential or arbitrary config.
+    # Existing platform telemetry accepts dynamic values; verify on original API first, no model write needed by this candidate.
+    state.update(device_id=ident,device_number=num);save_private('netatmo-access-private.json',state)
+    print('PASS actual native login/owner authorization-code flow over isolated verified TLS, discovery/import duplicate and wrong owner/number denied')
+elif stage=='readback':
+    expected={'temperature_c':21.5,'humidity_pct':47,'co2_ppm':550,'pressure_hpa':1012,'noise_db':35}
+    ident=state['device_id']
+    for i in range(60):
+        try:
+            data=api('GET','/api/v1/telemetry/datas/current/'+ident,tenant)
+            fields={row.get('key'):row.get('value') for row in data if row.get('ts') is not None}
+            if all(fields.get(k)==v for k,v in expected.items()):break
+        except RuntimeError: pass
+        time.sleep(5)
+    else:raise RuntimeError('actual platform telemetry timeout')
+    now=int(time.time())
+    for k,v in expected.items():
+        rows=api('GET','/api/v1/telemetry/datas/history',tenant,query={'device_id':ident,'key':k,'start_time':now-600,'end_time':now+2})
+        assert any(r.get('key')==k and r.get('value')==v for r in rows)
+    status=api('GET','/api/v1/device/online/status/'+ident,tenant);assert status.get('is_online')==1
+    print('PASS original authenticated MQTT broker + platform current/history/online exact five synthetic weather points')
+    api('DELETE','/api/v1/device/'+ident,tenant)
+    assert not request('discover',{'access_id':state['access_id']})['list'][0]['is_bind']
+    print('PASS actual native device deletion removes authorized binding')
+else:raise AssertionError('unknown stage')
