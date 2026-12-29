@@ -1,0 +1,25 @@
+name: Review private Netatmo broker connector (no publication)
+on:
+  push:
+    branches: [review/native-broker-runtime-20261229]
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.12'
+          cache: false
+      - run: |
+          go test -race -count=1 -v ./...
+          go vet ./...
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -buildvcs=false -trimpath -o "$RUNNER_TEMP/app-$arch" .
+            sha256sum "$RUNNER_TEMP/app-$arch"
+          done

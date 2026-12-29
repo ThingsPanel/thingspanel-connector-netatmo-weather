@@ -1,1 +1,5 @@
-Status: source candidate only, not submitted. Category device; free Apache-2.0. Title Netatmo Weather 室内气象站; summary: 使用用户授权令牌接入室内气象站温度、湿度、二氧化碳、气压、噪声。先完成 OAuth 自动续期/实际账户验收、正式新仓库与可安装双架构镜像后，提交资源中心。勿把示例摘要当实际可安装镜像。
+**未发布：仅供维护方评审。** 分类 device；Apache-2.0 基础免费候选。Netatmo Weather 室内气象站：ThingsPanel 内原生授权连接后，添加已获授权的 NAMain 室内气象站，读取温度、湿度、二氧化碳、气压、噪声及观测时间。不要求 Home Assistant，不填写厂商 OAuth 令牌。当前仅支持由服务端管理员预先授权的试点，用户主动断开及重新授权可保留设备和历史。仅授权读取，无可操作的设备控制能力。2026-12-30 隔离试点五项遥测与历史测试已通过；自动作用域更新和重新授权后的新数据采集也已通过独立隔离验收；原生六字段模型创建、发布与重连保留绑定也已通过隔离验收；实际隔离物模型导出/跨租户导入已通过，正式底座发布、正式签名双架构镜像、实际授权账号及设备验收仍待完成。不得将示例摘要当成可安装镜像，不提交市场。
+
+双原生架构 Docker 评审归档已实际构建、运行、重新导入并核对 SHA256（[CI 52588565292](https://github.com/ThingsPanel/thingspanel-connector-netatmo-weather/actions/runs/52588565292)）；封面和教程已准备。实际资源中心正式双架构仓库镜像摘要、目录签名和上架审批仍缺，不能用本地归档代替。
+
+原生模板实际导出和另一隔离租户实际安装验收 [CI 52588184436](https://github.com/ThingsPanel/thingspanel-connector-netatmo-weather/actions/runs/52588184436) 通过，六字段保留、无缺失插件、跨租户拒绝与源绑定保留、无真实厂商配置泄漏；原始捕获仅为评审证据，不是生产市场记录。

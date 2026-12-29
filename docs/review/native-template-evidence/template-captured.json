@@ -1,0 +1,34 @@
+{
+  "native_cover_url": "",
+  "source_template_id": "d358cf0b-11a7-474b-6920-2ff7e9040bf1",
+  "name": "Netatmo NAMain 室内气象站",
+  "brand": "Netatmo",
+  "model": "NAMain",
+  "category": "default",
+  "author": "ThingsPanel",
+  "version": "1.0.0",
+  "description": "Netatmo NAMain 室内气象观测模型，仅限经所有者授权的设备。隔离测试，未进行厂商实机验收。",
+  "device_config": {
+    "name": "Netatmo NAMain 室内气象站",
+    "device_type": "1",
+    "protocol_type": "netatmo-weather",
+    "voucher_type": "ACCESSTOKEN",
+    "protocol_config": {},
+    "device_conn_type": "B",
+    "other_config": null,
+    "additional_info": {},
+    "auto_register": 0
+  },
+  "template_definition": {
+    "native_thing_model": "{\"contract_version\":\"1\",\"source_model_id\":\"b96339e7-1e72-4df4-94a2-2d4ed1ad3f3f\",\"source_snapshot_id\":\"712f1953-44e0-4f1b-ae54-93f58705d6ca\",\"source_revision\":1,\"source_resources_revision\":1,\"source_checksum\":\"7f8b51a234472aa1fa68f1a8aaaaca309f7c4ee46661048c88ba6c5180058852\",\"dependency_checksum\":\"2a7b314cdc523e341a1b2218cfbb3b2b85b7ce9a47a0a857e4c96eb05fec4ddd\",\"model\":{\"fields\":[{\"access\":{\"observe\":true,\"read\":true,\"write\":false},\"identifier\":\"co2_ppm\",\"kind\":\"TELEMETRY\",\"nameI18n\":{\"default\":\"二氧化碳\",\"locales\":{\"en-US\":\"Carbon dioxide\"}},\"unit\":\"ppm\",\"valueType\":{\"constraint\":{\"max\":100000,\"min\":0},\"kind\":\"NUMBER\"}},{\"access\":{\"observe\":true,\"read\":true,\"write\":false},\"identifier\":\"humidity_pct\",\"kind\":\"TELEMETRY\",\"nameI18n\":{\"default\":\"相对湿度\",\"locales\":{\"en-US\":\"Relative humidity\"}},\"unit\":\"%\",\"valueType\":{\"constraint\":{\"max\":100,\"min\":0},\"kind\":\"NUMBER\"}},{\"access\":{\"observe\":true,\"read\":true,\"write\":false},\"identifier\":\"noise_db\",\"kind\":\"TELEMETRY\",\"nameI18n\":{\"default\":\"噪声\",\"locales\":{\"en-US\":\"Noise\"}},\"unit\":\"dB\",\"valueType\":{\"constraint\":{\"max\":150,\"min\":0},\"kind\":\"NUMBER\"}},{\"access\":{\"observe\":true,\"read\":true,\"write\":false},\"identifier\":\"observed_at\",\"kind\":\"TELEMETRY\",\"nameI18n\":{\"default\":\"观测时间\",\"locales\":{\"en-US\":\"Observation timestamp\"}},\"valueType\":{\"kind\":\"STRING\"}},{\"access\":{\"observe\":true,\"read\":true,\"write\":false},\"identifier\":\"pressure_hpa\",\"kind\":\"TELEMETRY\",\"nameI18n\":{\"default\":\"气压\",\"locales\":{\"en-US\":\"Atmospheric pressure\"}},\"unit\":\"hPa\",\"valueType\":{\"constraint\":{\"max\":2000,\"min\":0},\"kind\":\"NUMBER\"}},{\"access\":{\"observe\":true,\"read\":true,\"write\":false},\"identifier\":\"temperature_c\",\"kind\":\"TELEMETRY\",\"nameI18n\":{\"default\":\"室内温度\",\"locales\":{\"en-US\":\"Indoor temperature\"}},\"unit\":\"°C\",\"valueType\":{\"constraint\":{\"max\":100,\"min\":-80},\"kind\":\"NUMBER\"}}],\"name\":\"Netatmo NAMain 室内气象站\"},\"resources\":{\"appChartConfig\":null,\"profile\":{\"author\":\"ThingsPanel\",\"brand\":\"Netatmo\",\"cover\":\"\",\"modelNumber\":\"NAMain\",\"tags\":[],\"version\":\"1.0.0\"},\"webChartConfig\":null}}",
+    "native_thing_model_encoding": "raw-json-string-v1"
+  },
+  "plugin_dependencies": [
+    {
+      "plugin_name": "netatmo-weather",
+      "plugin_type": "protocol",
+      "min_version": "1.0.0",
+      "required": true
+    }
+  ]
+}

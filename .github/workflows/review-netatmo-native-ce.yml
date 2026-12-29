@@ -1,0 +1,104 @@
+name: Netatmo owned weather through official Agent and authenticated native telemetry (review only)
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: 'Create, bind, export and import the actual native NAMain model before collection'
+        type: boolean
+        default: true
+  push:
+    branches: [review/native-broker-runtime-20261229]
+    paths: ['.github/workflows/review-netatmo-native-ce.yml','ci/v1410/**']
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      TP819_PROJECT: tp819-ci-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate harness syntax
+        run: bash -n ci/v1410/netatmo.sh && python3 -m py_compile ci/v1410/*.py
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - name: Build exact disposable community backend candidate
+        env:
+          BACKEND_COMMIT: 8e332d469094c712719198c6f12be672c8b9712e
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/owner-backend-src"
+          git init -q "$src"
+          git -C "$src" fetch --depth=1 https://github.com/ThingsPanel/thingspanel-backend-community.git "$BACKEND_COMMIT"
+          git -C "$src" checkout --detach FETCH_HEAD
+          test "$(git -C "$src" rev-parse HEAD)" = "$BACKEND_COMMIT"
+          curl -fsSL --retry 3 https://d2f391esomvqpi.cloudfront.net/encore-1.58.6-linux_amd64.tar.gz -o "$RUNNER_TEMP/encore-cli.tar.gz"
+          echo "46add1a88eb02349e4ce51269fdade91c52e8fc044c972cc0ae40129a1eb91b2  $RUNNER_TEMP/encore-cli.tar.gz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/encore"
+          tar -xzf "$RUNNER_TEMP/encore-cli.tar.gz" -C "$RUNNER_TEMP/encore"
+          export ENCORE_INSTALL="$RUNNER_TEMP/encore" PATH="$RUNNER_TEMP/encore/bin:$PATH"
+          cd "$src"
+          go run ./cmd/community-routes
+          git diff --exit-code HEAD -- community-api/community/routes.go
+          out="$RUNNER_TEMP/owner-community-binaries"
+          mkdir "$out"
+          cp community-api/infra.json "$out/infra.json"
+          python3 - "$out/infra.json" <<'PY'
+          import json,sys
+          p=sys.argv[1]
+          with open(p) as f: x=json.load(f)
+          x["metadata"].update(env_name="community",env_type="production")
+          with open(p,"w") as f: json.dump(x,f)
+          PY
+          printf 'package community\n\nconst buildVersion = "v1.4.9-owner"\n' > community-api/community/version.go
+          (cd community-api && encore build docker "$TP819_PROJECT-encore:owner" --arch=amd64 --services=community --skip-config)
+          c=$(docker create "$TP819_PROJECT-encore:owner")
+          docker cp "$c:/artifacts/0/build/encore_app_out" "$out/ThingsPanel-Go-amd64"
+          docker rm "$c"
+          chmod +x "$out/ThingsPanel-Go-amd64"
+          go version -m "$out/ThingsPanel-Go-amd64" | grep -E 'dep[[:space:]]+encore\.dev[[:space:]]'
+          docker build --target community --build-context "community-binaries=$out" --build-arg VERSION=v1.4.9-owner --platform linux/amd64 -t "$TP819_PROJECT-backend:owner" .
+          docker run --rm --entrypoint /go/src/app/ThingsPanel-Go "$TP819_PROJECT-backend:owner" --version | grep -Fx v1.4.9-owner
+          # Build the matching reviewed native service code, not the release 1.4.9 legacy auth image.
+          (cd encore-api && encore build docker "$TP819_PROJECT-encore:native-owner" --arch=amd64 --services=authn,thingmodel,devicemetadata,connectorcatalog,automation,notification,platformconfig --skip-config)
+      - name: Actual isolated platform acceptance (no publication)
+        env:
+          TP819_NETATMO_MODEL: ${{ (github.event_name == 'push' || inputs.model) && '1' || '0' }}
+        run: |
+          export TP819_LAB_DIR="$RUNNER_TEMP/$TP819_PROJECT/stack"
+          export TP819_EVIDENCE="$RUNNER_TEMP/$TP819_PROJECT/evidence"
+          export TP819_COMMAND_CONTROL_GATE=1
+          export TP819_CANDIDATE_BACKEND_IMAGE="$TP819_PROJECT-backend:owner"
+          export TP819_NATIVE_AUTH_IMAGE="$TP819_PROJECT-encore:native-owner"
+          # The official native Linux preparation has a root-only branch which
+          # assigns the private broker mount to UID/GID 1883. Notification
+          # identities must also be owned by root for cap_drop: ALL containers.
+          # Use the disposable runner's root install path, not permissive chmod.
+          rc=0
+          sudo env "PATH=$PATH" "GITHUB_ACTIONS=$GITHUB_ACTIONS" "RUNNER_OS=$RUNNER_OS" "RUNNER_ARCH=$RUNNER_ARCH" "RUNNER_TEMP=$RUNNER_TEMP" "TP819_PROJECT=$TP819_PROJECT" "TP819_LAB_DIR=$TP819_LAB_DIR" "TP819_EVIDENCE=$TP819_EVIDENCE" "TP819_COMMAND_CONTROL_GATE=$TP819_COMMAND_CONTROL_GATE" "TP819_CANDIDATE_BACKEND_IMAGE=$TP819_CANDIDATE_BACKEND_IMAGE" "TP819_NATIVE_AUTH_IMAGE=$TP819_NATIVE_AUTH_IMAGE" "TP819_NETATMO_MODEL=$TP819_NETATMO_MODEL" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" bash ci/v1410/netatmo.sh || rc=$?
+          # Hand only the sanitized artifact and its directories back to runner.
+          if sudo test -f "$TP819_EVIDENCE/acceptance.txt"; then
+            sudo chown "$(id -u):$(id -g)" "$(dirname "$TP819_LAB_DIR")" "$TP819_EVIDENCE" "$TP819_EVIDENCE/acceptance.txt"
+            for file in template-captured.json template-import-summary.json; do
+              if sudo test -f "$TP819_EVIDENCE/$file"; then
+                sudo chown "$(id -u):$(id -g)" "$TP819_EVIDENCE/$file"
+              fi
+            done
+          fi
+          exit "$rc"
+      - name: Sanitized acceptance evidence (even on failure)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: netatmo-native-ce-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/${{ env.TP819_PROJECT }}/evidence/acceptance.txt
+            ${{ runner.temp }}/${{ env.TP819_PROJECT }}/evidence/template-captured.json
+            ${{ runner.temp }}/${{ env.TP819_PROJECT }}/evidence/template-import-summary.json
+          if-no-files-found: warn
+          retention-days: 14

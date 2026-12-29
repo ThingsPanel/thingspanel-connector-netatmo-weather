@@ -1,0 +1,86 @@
+name: Netatmo review-only native architecture container packages
+on:
+  workflow_dispatch:
+  push:
+    branches: [review/native-broker-runtime-20261229]
+    paths: ['.github/workflows/review-container-architecture.yml','Dockerfile','.dockerignore','go.mod','go.sum','*.go','licenses/**']
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+            machine: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            machine: aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      ARCH: ${{ matrix.arch }}
+      MACHINE: ${{ matrix.machine }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build and execute image on its actual native architecture
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(uname -m)" = "$MACHINE"
+          image="netatmo-weather-review:${ARCH}-${GITHUB_SHA:0:12}"
+          folder="$RUNNER_TEMP/netatmo-package-$ARCH"
+          mkdir -p "$folder"
+          docker build --platform "linux/$ARCH" -t "$image" .
+          image_id=$(docker image inspect "$image" --format '{{.Id}}')
+          printf '%s\n' "$image_id" | grep -Ex 'sha256:[a-f0-9]{64}'
+          test "$(docker image inspect "$image" --format '{{.Os}}/{{.Architecture}}')" = "linux/$ARCH"
+          test "$(docker image inspect "$image" --format '{{.Config.User}}')" = '65534:65534'
+          test "$(docker image inspect "$image" --format '{{json .Config.Entrypoint}}')" = '["/app"]'
+          # No network access, no provider credentials, fail-closed default.
+          cid=$(docker run -d --network none --read-only --cap-drop ALL --security-opt no-new-privileges --env CONNECTOR_SERVICE_IDENTIFIER=netatmo-weather --env CONNECTOR_INSTANCE_ID=isolated-review --env NETATMO_NATIVE_BROKER_REVIEW=false "$image")
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          ok=0
+          for attempt in $(seq 1 30); do
+            if docker exec "$cid" wget -qO- http://127.0.0.1:9001/health > "$folder/health.json"; then ok=1; break; fi
+            sleep 1
+          done
+          test "$ok" = 1
+          docker exec "$cid" wget -qO- 'http://127.0.0.1:9001/api/v1/form/config?form_type=VCRT' > "$folder/voucher.json"
+          docker exec "$cid" wget -qO- 'http://127.0.0.1:9001/api/v1/plugin/device/list' > "$folder/discovery.json"
+          python3 - "$folder" <<'PY'
+          import json, pathlib, sys
+          p=pathlib.Path(sys.argv[1])
+          health=json.loads((p/'health.json').read_text())
+          assert health=={'status':'ok','serviceIdentifier':'netatmo-weather','instanceID':'isolated-review'}
+          voucher=json.loads((p/'voucher.json').read_text())
+          assert voucher['code']==200 and voucher['data']=={}
+          discovery=json.loads((p/'discovery.json').read_text())
+          assert discovery['code']==500 and discovery['data']['list']==[]
+          print('PASS actual native architecture container health, empty voucher and unauthorized legacy discovery rejection')
+          PY
+          # Local offline reviewer archive only; no GHCR/market push and no signature.
+          docker save "$image" | gzip -n > "$folder/netatmo-weather-linux-$ARCH.docker.tar.gz"
+          # Verify content digest after saving and independent import on the runner.
+          docker rm -f "$cid" >/dev/null
+          trap - EXIT
+          docker image rm "$image" >/dev/null
+          gzip -dc "$folder/netatmo-weather-linux-$ARCH.docker.tar.gz" | docker load
+          test "$(docker image inspect "$image" --format '{{.Id}}')" = "$image_id"
+          python3 - "$folder" "$image_id" "$ARCH" "$GITHUB_SHA" <<'PY'
+          import hashlib,json,pathlib,sys
+          p=pathlib.Path(sys.argv[1]); a=p/f'netatmo-weather-linux-{sys.argv[3]}.docker.tar.gz'
+          with a.open('rb') as f: sha=hashlib.file_digest(f,'sha256').hexdigest()
+          (p/'review-manifest.json').write_text(json.dumps({'source_commit':sys.argv[4],'architecture':'linux/'+sys.argv[3],'local_image_config':sys.argv[2],'artifact_file':a.name,'artifact_sha256':sha,'artifact_bytes':a.stat().st_size,'health':'pass','voucher_empty':'pass','legacy_unauthorized_discovery_rejected':'pass','archive_reloaded':'pass','review_only':True,'signed':False,'registry_published':False,'actual_vendor_acceptance':False},indent=2)+'\n')
+          PY
+      - name: Upload isolated container package and evidence for review (no release)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: netatmo-review-container-${{ matrix.arch }}-${{ github.sha }}
+          path: ${{ runner.temp }}/netatmo-package-${{ matrix.arch }}/
+          if-no-files-found: error
+          retention-days: 14
