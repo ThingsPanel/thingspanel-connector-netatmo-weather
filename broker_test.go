@@ -148,3 +148,37 @@ func TestManagedBrokerContract(t *testing.T) {
 	}
 	t.Log("PASS exact SDK managed runtime contract: no vendor tokens, no raw voucher fallback; zero/invalid/revoked inventory clears binding; read-only metrics, rotation no retry")
 }
+
+// Invoked by the backend review's disposable real PostgreSQL/Redis fixture.
+// No production endpoint or credentials. The parent process provides only the
+// synthetic managed token and its ephemeral TLS CA; actual SDK calls the
+// exact backend managed identity/binding/poll HTTP adapter.
+func TestCrossRepositoryManagedFixture(t *testing.T) {
+	url := getenv("TP_NETATMO_FIXTURE_BROKER_URL")
+	tok := getenv("TP_NETATMO_FIXTURE_RUNTIME_TOKEN")
+	if url == "" || tok == "" {
+		t.Skip("requires backend isolated review fixture")
+	}
+	if !strings.HasPrefix(url, "https://127.0.0.1:") || tok != managedToken {
+		t.Fatal("isolated fixture required")
+	}
+	t.Setenv("NETATMO_NATIVE_BROKER_REVIEW", "true")
+	info := sdk.ConnectorInfo{ServiceIdentifier: "netatmo-weather", InstanceID: "netatmo-weather-1", BackendURL: url, RuntimeToken: tok}
+	h := newHandler(info)
+	ctx := context.Background()
+	if e := reconcileOnce(ctx, nil, h); e != nil {
+		t.Fatal("actual managed inventory unavailable", e)
+	}
+	cfg, tokens := h.snapshot()
+	if len(cfg) != 1 || tokens["device-a"] != "device-a-mqtt-username" {
+		t.Fatal("expected exact bound inventory")
+	}
+	sample, e := h.poll(ctx, "device-a")
+	if e != nil || len(sample.Values) != 2 || *sample.Values["temperature_c"] != 21.5 || *sample.Values["humidity_pct"] != 47 {
+		t.Fatal("actual broker telemetry unavailable", e)
+	}
+	if _, e = h.poll(ctx, "device-b"); e == nil {
+		t.Fatal("foreign device admitted")
+	}
+	t.Log("PASS exact connector SDK binary against actual backend managed identity and TLS PG/Redis fixture, 21.5 C / 47 percent humidity, bound inventory and foreign rejection")
+}
