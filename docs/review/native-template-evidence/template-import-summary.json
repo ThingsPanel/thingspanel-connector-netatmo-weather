@@ -1,0 +1,19 @@
+{
+  "fields": [
+    "co2_ppm",
+    "humidity_pct",
+    "noise_db",
+    "observed_at",
+    "pressure_hpa",
+    "temperature_c"
+  ],
+  "source_protocol": "netatmo-weather",
+  "import_protocol": "netatmo-weather",
+  "source_model_id": "b96339e7-1e72-4df4-94a2-2d4ed1ad3f3f",
+  "import_model_id": "a3a74671-80af-4a86-a8e0-84704154520d",
+  "source_checksum": "7f8b51a234472aa1fa68f1a8aaaaca309f7c4ee46661048c88ba6c5180058852",
+  "dependency_checksum": "2a7b314cdc523e341a1b2218cfbb3b2b85b7ce9a47a0a857e4c96eb05fec4ddd",
+  "missing_plugins": [],
+  "cross_tenant_model_visibility_denied": true,
+  "source_binding_preserved": true
+}

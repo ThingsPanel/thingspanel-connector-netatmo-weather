@@ -41,3 +41,6 @@
 ### Resource Center card asset
 
 `assets/netatmo-weather-cover.png` is an original 300 × 140 illustration in the existing ThingsPanel connector-card style. It depicts generic indoor measurements, not a photograph or the manufacturer's product design. Review it alongside the prepared content; it is not an uploaded cover and must not be represented as an approved market asset.
+
+### Native template portability evidence
+Actual product export and independent tenant install passed [52588184436](https://github.com/ThingsPanel/thingspanel-connector-netatmo-weather/actions/runs/52588184436); see [unaltered isolated export and import readback](native-template-evidence/README.md). The owner must still authorize a real device; importing a portable template confers no provider authorization. Production signing and real provider acceptance are separate.
