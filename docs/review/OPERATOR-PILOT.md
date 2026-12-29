@@ -37,3 +37,7 @@
 5. 独立维护方审核后再按资源中心规范发布插件及原生物模型导出的设备模板，回读真实审批状态。
 
 现有测试可复核：[原生实际隔离](https://github.com/ThingsPanel/thingspanel-connector-netatmo-weather/actions/runs/52566192014)、[无需重启且新数据实际入库](https://github.com/ThingsPanel/thingspanel-connector-netatmo-weather/actions/runs/52570191761)、[模型字段代码/双架构检查](https://github.com/ThingsPanel/thingspanel-connector-netatmo-weather/actions/runs/52577449731)。只使用合成 HTTPS 厂商；真实厂商验证不能被这些结果替代。
+
+### Resource Center card asset
+
+`assets/netatmo-weather-cover.png` is an original 300 × 140 illustration in the existing ThingsPanel connector-card style. It depicts generic indoor measurements, not a photograph or the manufacturer's product design. Review it alongside the prepared content; it is not an uploaded cover and must not be represented as an approved market asset.
