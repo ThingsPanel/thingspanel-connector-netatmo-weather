@@ -42,6 +42,9 @@ func TestManagedBrokerContract(t *testing.T) {
 			case 4:
 				w.WriteHeader(403)
 				return
+			case 9:
+				w.WriteHeader(503)
+				return
 			}
 			fmt.Fprint(w, `{"data":[{"device_id":"device-a","mqtt_username":"broker-user"}]}`)
 			return
@@ -121,6 +124,17 @@ func TestManagedBrokerContract(t *testing.T) {
 	mode.Store(0)
 	if e := reconcileOnce(ctx, nil, h); e != nil {
 		t.Fatal(e)
+	}
+	mode.Store(9)
+	if e := reconcileOnce(ctx, nil, h); e == nil || sdk.IsAuthFailure(e) {
+		t.Fatal("temporary unavailable incorrectly stopped identity")
+	}
+	if cfg, _ := h.snapshot(); len(cfg) != 0 {
+		t.Fatal("unhealthy inventory retained binding")
+	}
+	mode.Store(0)
+	if e := reconcileOnce(ctx, nil, h); e != nil {
+		t.Fatal("same identity did not recover", e)
 	}
 	mode.Store(4)
 	if e := reconcileOnce(ctx, nil, h); !sdk.IsAuthFailure(e) {
