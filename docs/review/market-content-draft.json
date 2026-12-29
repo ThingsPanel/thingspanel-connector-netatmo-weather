@@ -1,0 +1,20 @@
+{
+  "plugin_id": "netatmo-weather",
+  "version": "1.0.0",
+  "name": "Netatmo Weather 气象站连接器",
+  "category": "device",
+  "summary": "通过 ThingsPanel 原生授权接入 Netatmo NAMain 室内气象站的温度、湿度、二氧化碳、气压和噪声。适用于已授权的站点，不需要 Home Assistant。",
+  "repository_url": "https://github.com/ThingsPanel/thingspanel-connector-netatmo-weather",
+  "license": "Apache-2.0",
+  "content": {
+    "use_cases": ["室内环境监测", "空气质量与温湿度趋势分析", "建筑区域舒适度长期观测"],
+    "prerequisites": ["支持原生 Netatmo 授权的正式 ThingsPanel 平台和已批准连接器", "经过授权的 Netatmo 开发者应用、NAMain 主室内气象站和租户站点绑定", "用户可通过同源 HTTPS 完成 Netatmo 登录授权"],
+    "setup_steps": ["安装正式版本的 Netatmo Weather 插件。由管理员按官方部署说明准备已授权站点。", "在 ThingsPanel 服务接入点选择连接 Netatmo，在厂商页面完成授权后返回并添加气象站。", "选择 NAMain 设备模型，检查温度、湿度、CO₂、气压、噪声及观测时间。正常采集周期为15分钟。", "如需停止采集，点击断开；重新连接后可保留已有设备和历史。"],
+    "faq": [
+      {"question": "是否需要 Home Assistant？", "answer": "不需要。此连接器使用 ThingsPanel 原生 Netatmo 授权，不经其他智能家居平台中转。"},
+      {"question": "需要手动复制 OAuth 令牌吗？", "answer": "不需要。用户直接在厂商授权页面完成授权，不要将 OAuth 令牌或应用密钥填写进服务接入凭据。"},
+      {"question": "能修改气象站温度或二氧化碳吗？", "answer": "这是环境测量设备，当前只提供有权读取的观测字段，不提供伪造的写入能力。"},
+      {"question": "所有 Netatmo 设备都支持吗？", "answer": "当前范围仅为经授权的 NAMain 主室内站，不承诺其他传感器、气象模块或安防设备。"}
+    ]
+  }
+}
