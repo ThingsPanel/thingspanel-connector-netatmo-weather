@@ -125,12 +125,12 @@ if [[ -n "${TP819_NATIVE_AUTH_IMAGE:-}" ]]; then
   step native-profile-after-bootstrap python3 "$CI/native_auth_post_bootstrap.py"
   step netatmo-gateway python3 "$CI/netatmo_gateway.py"
 fi
-if [[ "${TP819_COMMAND_CONTROL_GATE:-0}" == 1 ]]; then
-  STAGE=owner-schema
-  docker compose exec -T postgres psql -U postgres -d ThingsPanel -Atqc "SELECT to_regclass('public.device_id_reservations') IS NOT NULL" | grep -qx t
-  note 'PASS native device identity schema installed by official bootstrap'
-fi
+# The existing device reservation component belongs to backend startup,
+# unlike the installer bootstrap SQL groups. Check only after actual service health.
 step start-official-stack docker compose up -d --pull never --wait --wait-timeout 360
+STAGE=owner-schema-after-start
+docker compose exec -T postgres psql -U postgres -d ThingsPanel -Atqc "SELECT to_regclass('public.device_id_reservations') IS NOT NULL" | grep -qx t
+note 'PASS native device identity schema after actual backend startup'
 step verify-official-platform python3 config/native/prepare.py --verify
 STAGE=platform-version
 python3 - <<'PY' > "$BASE/private/platform-version.log" 2>&1
