@@ -11,7 +11,8 @@
     "CONNECTOR_SERVICE_IDENTIFIER=netatmo-weather",
     "CONNECTOR_INSTANCE_ID=netatmo-weather-1",
     "THINGSPANEL_BACKEND_URL=http://backend:9999",
-    "TP_MQTT_BROKER=tcp://mosquitto:1883"
+    "TP_MQTT_BROKER=tcp://mosquitto:1883",
+    "NETATMO_NATIVE_BROKER_REVIEW=false"
   ],
   "health": {
     "port": 9001,

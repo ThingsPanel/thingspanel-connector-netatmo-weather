@@ -17,6 +17,7 @@ spec:
   envVars:
     LOG_LEVEL: "info"
     SERVICE_SYNC_INTERVAL: "60s"
+    NETATMO_NATIVE_BROKER_REVIEW: "false"
   resources:
     cpuRequest: "100m"
     memoryRequest: "64Mi"
