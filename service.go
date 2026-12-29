@@ -25,6 +25,7 @@ type handler struct {
 	nextPoll      map[string]time.Time
 	broker        *sdk.PlatformClient
 	managed       bool
+	stages        stageCounters
 }
 
 func newHandler(info sdk.ConnectorInfo) *handler {
@@ -163,17 +164,21 @@ func (h *handler) publishTelemetry(ctx context.Context) {
 		if m == nil || !h.reservePoll(deviceID, tokens[deviceID], time.Now()) {
 			continue
 		}
+		h.stages.pollStarted.Add(1)
 		result, err := h.poll(ctx, deviceID)
 		if err != nil {
 			if sdk.IsAuthFailure(err) {
+				h.stages.pollDenied.Add(1)
 				slog.Warn("netatmo_stage=weather-poll-denied")
 				_ = h.OnDeviceDelete(ctx, sdk.DeviceDeleteRequest{DeviceID: deviceID})
 				continue
 			}
+			h.stages.pollUnavailable.Add(1)
 			slog.Warn("netatmo_stage=weather-poll-unavailable")
 			// Unknown transport/rotation is not proof the physical station went offline. No stale publish.
 			continue
 		}
+		h.stages.pollSucceeded.Add(1)
 		slog.Info("netatmo_stage=weather-poll-succeeded")
 		values := map[string]any{}
 		for k, v := range result.Values {
@@ -186,17 +191,22 @@ func (h *handler) publishTelemetry(ctx context.Context) {
 		}
 		h.mu.Lock()
 		if !sameConfig(h.bound[deviceID], cfg) || h.tokens[deviceID] != tokens[deviceID] {
+			h.stages.pollDiscarded.Add(1)
 			h.mu.Unlock()
 			continue
 		}
 		t := m.Publish("devices/telemetry", 1, false, payload)
 		if !t.WaitTimeout(5*time.Second) || t.Error() != nil {
+			h.stages.publishFailed.Add(1)
 			slog.Warn("netatmo_stage=weather-publish-failed")
 			h.mu.Unlock()
 			continue
 		}
+		h.stages.publishConfirmed.Add(1)
 		slog.Info("netatmo_stage=weather-publish-confirmed")
-		m.Publish("devices/status/"+deviceID, 1, false, []byte("1")).WaitTimeout(5 * time.Second)
+		if status := m.Publish("devices/status/"+deviceID, 1, false, []byte("1")); status.WaitTimeout(5*time.Second) && status.Error() == nil {
+			h.stages.statusConfirmed.Add(1)
+		}
 		h.mu.Unlock()
 	}
 }

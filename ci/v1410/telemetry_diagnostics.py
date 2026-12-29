@@ -39,6 +39,12 @@ assert re.fullmatch(r'[a-f0-9-]{36}',ident)
 queries={
   'native-ledger':"SELECT count(*) FROM devices WHERE id='%s' AND is_enabled='enabled' AND activate_flag='active'"%ident,
   'native-private-binding':"SELECT count(*) FROM service_access_netatmo_binding WHERE device_id='%s'"%ident,
+  'native-transport-binding':"SELECT count(*) FROM broker_transport_bindings WHERE device_id='%s' AND phase='active'"%ident,
+  'native-ingress-receipts':"SELECT count(*) FROM broker_ingress_receipts WHERE device_id='%s'"%ident,
+  'native-ingress-pending':"SELECT count(*) FROM broker_ingress_receipts WHERE device_id='%s' AND state='pending'"%ident,
+  'native-ingress-fenced':"SELECT count(*) FROM broker_ingress_receipts WHERE device_id='%s' AND state='fenced'"%ident,
+  'native-ingress-quarantine':"SELECT count(*) FROM broker_ingress_quarantine WHERE device_id='%s'"%ident,
+  'native-plugin-context':"SELECT count(*) FROM broker_plugin_contexts WHERE principal_json->>'device_id'='%s'"%ident,
   'native-telemetry-rows':"SELECT count(*) FROM telemetry_current_datas WHERE device_id='%s'"%ident,
   'enabled-managed-installation':"SELECT count(*) FROM plugin_installations WHERE plugin_id='netatmo-weather' AND state='enabled' AND desired='enabled' AND health='ok'",
   'live-managed-identity':"SELECT count(*) FROM plugin_runtime_identities WHERE plugin_instance='netatmo-weather' AND revoked_at IS NULL AND expires_at>clock_timestamp()",
@@ -48,6 +54,14 @@ for name,sql in queries.items():
         val=run('docker','compose','exec','-T','postgres','psql','-U','postgres','-d','ThingsPanel','-Atqc',sql).strip()
         if val.isdigit():show(name,int(val))
     except subprocess.SubprocessError: print('DIAG',name,'unavailable')
+# Before the isolated connection probe, inspect fixed counters from the actual
+# running process over its private loopback listener (no data or identifiers).
+try:
+    result=run('docker','exec',cid,'/app','--review-read-stages')
+    for line in result.splitlines():
+        match=re.fullmatch(r'DIAG (active-(?:inventory-bound|inventory-cleared|poll-started|poll-denied|poll-unavailable|poll-succeeded|poll-discarded|publish-failed|publish-confirmed|status-confirmed)) ([0-9]{1,6})',line)
+        if match:show(match[1],int(match[2]))
+except (subprocess.SubprocessError,OSError): print('DIAG active-stages unavailable')
 # Read-only managed inventory from the identical Agent-created container and
 # actual injected credential. No extra credential, vendor call or production
 # endpoint. The response is captured privately and only fixed counters emitted.

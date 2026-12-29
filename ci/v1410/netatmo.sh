@@ -182,7 +182,7 @@ step lab-signing-key openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-
 step lab-public-root openssl pkey -in "$BASE/private/trust/lab-only-key.pem" -pubout -out "$BASE/private/trust/lab-only-root.pem"
 python3 - "$REPO/plugin-catalog-entry.example.json" "$BASE/private/catalog-entry.json" "$IMAGE" <<'PY'
 import json,sys
-p=json.load(open(sys.argv[1])); assert p['id']=='netatmo-weather'; p['image_id']=sys.argv[3]; p['image_platform']='linux/amd64'; p['platform']['network_alias']='netatmo-weather'; p['env']=[x for x in p['env'] if not x.startswith('NETATMO_NATIVE_BROKER_REVIEW=')]+['NETATMO_NATIVE_BROKER_REVIEW=true','SERVICE_SYNC_INTERVAL=10s']; json.dump(p,open(sys.argv[2],'w'))
+p=json.load(open(sys.argv[1])); assert p['id']=='netatmo-weather'; p['image_id']=sys.argv[3]; p['image_platform']='linux/amd64'; p['platform']['network_alias']='netatmo-weather'; p['env']=[x for x in p['env'] if not x.startswith('NETATMO_NATIVE_BROKER_REVIEW=')]+['NETATMO_NATIVE_BROKER_REVIEW=true','SERVICE_SYNC_INTERVAL=10s','NETATMO_ISOLATED_DIAGNOSTIC=true']; json.dump(p,open(sys.argv[2],'w'))
 PY
 step lab-sign-catalog python3 tools/plugin_catalog.py publish --key "$BASE/private/trust/lab-only-key.pem" --out "$BASE/private/catalog" --version "$TP819_PROJECT" --plugin-file "$BASE/private/catalog-entry.json"
 step lab-verify-catalog python3 tools/plugin_catalog.py verify --trust-root "$BASE/private/trust/lab-only-root.pem" --catalog "$BASE/private/catalog/plugin-catalog.json"

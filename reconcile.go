@@ -49,6 +49,9 @@ func reconcileOnce(ctx context.Context, _ *sdk.PlatformClient, h *handler) error
 	rows, err := h.runtimeBindings(ctx)
 	if err != nil {
 		current, _ := h.snapshot()
+		if len(current) > 0 {
+			h.stages.inventoryCleared.Add(1)
+		}
 		for id := range current {
 			_ = h.OnDeviceDelete(ctx, sdk.DeviceDeleteRequest{DeviceID: id})
 		}
@@ -56,8 +59,10 @@ func reconcileOnce(ctx context.Context, _ *sdk.PlatformClient, h *handler) error
 	}
 	previous, _ := h.snapshot()
 	if len(rows) == 0 && len(previous) != 0 {
+		h.stages.inventoryCleared.Add(1)
 		slog.Info("netatmo_stage=managed-inventory-empty")
 	} else if len(rows) > 0 && len(previous) == 0 {
+		h.stages.inventoryBound.Add(1)
 		slog.Info("netatmo_stage=managed-inventory-bound")
 	}
 	seen := map[string]bool{}
