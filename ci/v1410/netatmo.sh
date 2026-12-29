@@ -38,7 +38,7 @@ PYDIAG
   if [[ -f "$TP819_LAB_DIR/tools/scope_sync.py" ]]; then
     python3 "$TP819_LAB_DIR/tools/scope_sync.py" stop --state-dir "$TP819_LAB_DIR/.tp-agent" >/dev/null 2>&1 || true
   fi
-  docker rm -f "$TP819_PROJECT-simulator" > /dev/null 2>&1 || true
+  docker rm -f "$TP819_PROJECT-market" "$TP819_PROJECT-simulator" > /dev/null 2>&1 || true
   docker rm -f "tp-agent-$TP819_PROJECT" > /dev/null 2>&1 || true
   if [[ -f "$TP819_LAB_DIR/docker-compose.yml" && -f "$TP819_LAB_DIR/.env" ]]; then
     (cd "$TP819_LAB_DIR" && docker compose down --volumes --remove-orphans) > /dev/null 2>&1 || true
@@ -235,7 +235,10 @@ step running-exact-candidate-image python3 "$CI/verify_running_image.py" "$IMAGE
 note "PASS official Agent activated container uses exact candidate image config $IMAGE"
 # Exact authorized tenant creates the native access first (pilot is initially off).
 step protected-owner-policy python3 "$CI/netatmo_profile.py"
+step start-market-fixture docker run -d --name "$TP819_PROJECT-market" --network "${TP819_PROJECT}_thingspanel_network" --ip 172.31.219.241 --network-alias netatmo-market -p 127.0.0.1:58189:8081 --mount "type=bind,source=$CI/template_market_fixture.py,target=/app.py,readonly" --read-only --cap-drop ALL --security-opt no-new-privileges python:3.12-alpine python /app.py
 step restart-backend-with-review docker compose up -d --pull never --wait --wait-timeout 180 backend
+step verify-market-fixture-config docker compose exec -T backend sh -ec 'test "$GOTP_MARKET_BASE_URL" = http://netatmo-market:8081'
+
 # Gateway's backend upstream caches container address on startup: re-create frontend to resolve it.
 step refresh-gateway docker compose restart frontend
 STAGE=private-migration

@@ -37,6 +37,7 @@ assert section.count('    environment:\n')==1 and section.count('    volumes:\n'
 section=section.replace('GOTP_LOG_LEVEL=error','GOTP_LOG_LEVEL=warn')
 section=section.replace('    environment:\n','''    environment:
     - TP_NETATMO_NATIVE_REVIEW=true
+    - GOTP_MARKET_BASE_URL=http://netatmo-market:8081
     - TP_NETATMO_POLICY_FILE=/run/config/netatmo-policy.json
     - TP_NETATMO_KEYRING_FILE=/run/config/netatmo-keyring.json
     - SSL_CERT_FILE=/run/config/netatmo-vendor-ca.crt

@@ -46,6 +46,8 @@ if stage=='import':
     if os.environ.get('TP819_NETATMO_MODEL')=='1':
         from netatmo_model import create_and_bind
         state['config_id']=create_and_bind(tenant,ident);save_private('netatmo-access-private.json',state)
+        from netatmo_template import publish_and_import
+        publish_and_import(admin,tenant,state['config_id'],ident)
     print('PASS actual native login/owner authorization-code flow over isolated verified TLS, discovery/import duplicate and wrong owner/number denied')
 elif stage=='readback':
     expected={'temperature_c':21.5,'humidity_pct':47,'co2_ppm':550,'pressure_hpa':1012,'noise_db':35}
