@@ -41,6 +41,10 @@ queries={
   'native-private-binding':"SELECT count(*) FROM service_access_netatmo_binding WHERE device_id='%s'"%ident,
   'native-transport-binding':"SELECT count(*) FROM broker_transport_bindings WHERE device_id='%s' AND phase='active'"%ident,
   'native-ingress-receipts':"SELECT count(*) FROM broker_ingress_receipts WHERE device_id='%s'"%ident,
+  'native-ingress-telemetry':"SELECT count(*) FROM broker_ingress_receipts WHERE device_id='%s' AND stream='telemetry_sample'"%ident,
+  'native-ingress-state':"SELECT count(*) FROM broker_ingress_receipts WHERE device_id='%s' AND stream='state_transition'"%ident,
+  'native-history-rows':"SELECT count(*) FROM telemetry_datas WHERE device_id='%s'"%ident,
+  'native-telemetry-activity':"SELECT count(*) FROM broker_telemetry_activity WHERE device_id='%s'"%ident,
   'native-ingress-pending':"SELECT count(*) FROM broker_ingress_receipts WHERE device_id='%s' AND state='pending'"%ident,
   'native-ingress-fenced':"SELECT count(*) FROM broker_ingress_receipts WHERE device_id='%s' AND state='fenced'"%ident,
   'native-ingress-quarantine':"SELECT count(*) FROM broker_ingress_quarantine WHERE device_id='%s'"%ident,
@@ -79,3 +83,23 @@ try:
     for event in ('token-accepted','station-accepted','station-rejected'):
         show('synthetic-vendor-'+event,v.splitlines().count(event))
 except (subprocess.SubprocessError,OSError):print('DIAG synthetic-vendor-logs unavailable')
+
+# Actual backend connection/storage logs are classified locally. Never print any
+# original line, topic, SQL parameters, user/device ID, payload or token.
+try:
+    logs=run('docker','compose','logs','--no-color','--tail','3000','backend')
+    scoped=[line for line in logs.splitlines() if ident in line]
+    for key,pattern in {
+      'backend-ingress-unacknowledged':r'Trusted MQTT delivery pending; not acknowledged',
+      'backend-trusted-write-failure':r'trusted telemetry batch failed|trusted telemetry outcome unknown',
+      'backend-processor-failure':r'Processor decode failed|Processor execution failed',
+      'backend-cache-failure':r'Failed to get device from cache|Failed to get device from DB',
+      'backend-subscription-failure':r'MQTT subscription failed|failed to subscribe MQTT Adapter topics',
+      'backend-invalid-trusted':r'Invalid trusted telemetry|Trusted telemetry identity|Trusted telemetry tenant',
+      'backend-sql-undefined-column':r'SQLSTATE 42703|column [^ ]+ does not exist',
+      'backend-sql-constraint':r'SQLSTATE 23[0-9]{3}',
+      'backend-telemetry-winner':r'telemetry (current|history) winner missing|telemetry current (does not include|value differs)',
+    }.items():
+        show(key,len(re.findall(pattern,logs,re.I)))
+        show(key+'-scoped',sum(bool(re.search(pattern,line,re.I)) for line in scoped))
+except (subprocess.SubprocessError,OSError): print('DIAG backend-classification unavailable')

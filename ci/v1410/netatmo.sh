@@ -225,6 +225,10 @@ grep '^PASS actual native login/' "$BASE/private/import.log" >> "$E" || true
 python3 "$CI/diagnostics.py" "$BASE/private/import.log" >> "$E"
 if ((rc)); then exit "$rc"; fi
 step refresh-broker-scope python3 tools/scope_sync.py once --stack-dir "$PWD"
+# The stock scope refresh recreates Mosquitto; native platform health includes
+# a real connected/resubscribed MQTT client and worker. Require a fresh sample
+# before the first 15-minute-budget provider reading; do not fake data/retries.
+step wait-real-platform-mqtt-ready python3 "$CI/wait_mqtt_ready.py"
 # The official installation's broker scope restarts after native device import;
 # restart only this isolated actual Agent-owned connector to resume first polling.
 STAGE=connector-reconcile

@@ -34,6 +34,7 @@ for path,body in [(policy,{'origin':'https://panel.example.invalid','entries':[{
 f=ROOT/'docker-compose.yml';s=f.read_text()
 a0=s.index('\n  backend:\n');b=s.index('\n  thingsvis-server:\n');section=s[a0:b]
 assert section.count('    environment:\n')==1 and section.count('    volumes:\n')==1
+section=section.replace('GOTP_LOG_LEVEL=error','GOTP_LOG_LEVEL=warn')
 section=section.replace('    environment:\n','''    environment:
     - TP_NETATMO_NATIVE_REVIEW=true
     - TP_NETATMO_POLICY_FILE=/run/config/netatmo-policy.json
