@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -146,13 +145,14 @@ func newHandler(info sdk.ConnectorInfo) *handler {
 	return &handler{info: info, bound: map[string]map[string]any{}, tokens: map[string]string{}, clients: map[string]mqtt.Client{}, reconcile: make(chan struct{}, 1)}
 }
 
+// No production credential backend exists on stock CE. The exposed SDK callbacks
+// never consume a vendor token from a voucher, config map, environment or URL.
 func (h *handler) FormConfig(context.Context) (sdk.FormConfig, error) {
-	return sdk.FormConfig{Schema: map[string]any{"type": "object", "title": "Netatmo Weather 授权接入", "properties": map[string]any{
-		"station_id":   map[string]any{"type": "string", "title": "授权气象站 MAC"},
-		"access_token": map[string]any{"type": "string", "title": "Owner OAuth read_station access token", "inputType": "password"},
-
-		"authorized": map[string]any{"type": "string", "enum": []string{"yes"}, "title": "Vendor authorization and quota confirmed"},
-	}, "required": []string{"station_id", "access_token", "authorized"}, "x-order": []string{"station_id", "access_token", "authorized"}}}, nil
+	return sdk.FormConfig{Schema: map[string]any{
+		"type": "object", "title": "Netatmo Weather (candidate; secure credential provisioning unavailable)",
+		"description": "Do not enter OAuth credentials. Tenant-scoped credential broker required before activation.",
+		"properties":  map[string]any{},
+	}}, nil
 }
 
 func (h *handler) FormConfigFor(ctx context.Context, req sdk.FormConfigRequest) (sdk.FormConfig, error) {
@@ -171,70 +171,18 @@ func (h *handler) RawFormDataFor(_ context.Context, req sdk.FormConfigRequest) (
 	return nil, false, nil
 }
 
-func (h *handler) ListDevices(ctx context.Context, req sdk.DeviceListRequest) (sdk.DeviceListResponse, error) {
-	var cfg map[string]any
-	if err := json.Unmarshal([]byte(req.Voucher), &cfg); err != nil {
-		return sdk.DeviceListResponse{}, fmt.Errorf("invalid access-point voucher")
-	}
-	c, err := newServiceClient(cfg)
-	if err != nil {
-		return sdk.DeviceListResponse{}, err
-	}
-	items, err := c.devices(ctx)
-	if err != nil {
-		return sdk.DeviceListResponse{}, err
-	}
-	list := make([]sdk.DiscoveredDevice, 0, len(items))
-	for _, d := range items {
-		if strings.TrimSpace(d.ID) == "" {
-			continue
-		}
-		externalNumber := deviceNumber(d.ID)
-		list = append(list, sdk.DiscoveredDevice{DeviceName: d.Name, DeviceNumber: externalNumber, Description: "Owner-authorized indoor weather station", ProtocolConfig: marshal(map[string]any{"remote_id": d.ID, "device_number": externalNumber}), AdditionalInfo: marshal(map[string]any{})})
-	}
-	sort.Slice(list, func(i, j int) bool { return list[i].DeviceNumber < list[j].DeviceNumber })
-	page, size := req.Page, req.PageSize
-	if page < 1 {
-		page = 1
-	}
-	if size < 1 {
-		size = 10
-	}
-	if size > 100 {
-		size = 100
-	}
-	if page > len(list)+1 {
-		page = len(list) + 1
-	}
-	start := (page - 1) * size
-	end := start + size
-	if start > len(list) {
-		start = len(list)
-	}
-	if end > len(list) {
-		end = len(list)
-	}
-	return sdk.DeviceListResponse{Total: len(list), List: list[start:end]}, nil
+func (h *handler) ListDevices(context.Context, sdk.DeviceListRequest) (sdk.DeviceListResponse, error) {
+	return sdk.DeviceListResponse{}, fmt.Errorf("secure tenant credential broker unavailable; discovery is disabled")
 }
 
 func (h *handler) OnDeviceAdd(_ context.Context, req sdk.DeviceAddRequest) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.tokens[req.DeviceID] != req.AccessToken {
-		if client := h.clients[req.DeviceID]; client != nil {
-			client.Disconnect(250)
-		}
-		delete(h.clients, req.DeviceID)
-	}
-	h.bound[req.DeviceID] = clone(req.DeviceConfig)
-	h.tokens[req.DeviceID] = req.AccessToken
-	return nil
+	// Remove any old state before refusing new bindings; never retain incoming credentials.
+	_ = h.OnDeviceDelete(context.Background(), sdk.DeviceDeleteRequest{DeviceID: req.DeviceID})
+	return fmt.Errorf("secure tenant credential broker unavailable; binding is disabled")
 }
 func (h *handler) OnConfigUpdate(_ context.Context, req sdk.ConfigUpdateRequest) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.bound[req.DeviceID] = clone(req.DeviceConfig)
-	return nil
+	_ = h.OnDeviceDelete(context.Background(), sdk.DeviceDeleteRequest{DeviceID: req.DeviceID})
+	return fmt.Errorf("secure tenant credential broker unavailable; binding is disabled")
 }
 func (h *handler) OnDeviceDelete(_ context.Context, req sdk.DeviceDeleteRequest) error {
 	h.mu.Lock()
@@ -306,56 +254,12 @@ func (h *handler) runTelemetry(ctx context.Context) {
 }
 
 func (h *handler) publishTelemetry(ctx context.Context) {
-	if h.info.MQTTBroker == "" {
-		return
-	}
-	configs, tokens := h.snapshot()
-	for deviceID, cfg := range configs {
-		client, err := newServiceClient(cfg)
-		if err != nil {
-			h.publishOffline(deviceID, cfg, tokens[deviceID])
-			continue
-		}
-		devices, err := client.devices(ctx)
-		if err != nil {
-			h.publishOffline(deviceID, cfg, tokens[deviceID])
-			continue
-		}
-		remoteID := value(cfg, "remote_id")
-		var found *remoteDevice
-		for i := range devices {
-			if devices[i].ID == remoteID {
-				found = &devices[i]
-				break
-			}
-		}
-		if found == nil {
-			h.publishOffline(deviceID, cfg, tokens[deviceID])
-			continue
-		}
-		m := h.mqttClient(deviceID, tokens[deviceID])
-		if m == nil {
-			continue
-		}
-		values := found.Values
-		values["observed_at"] = found.UpdatedAt.UTC().Format(time.RFC3339Nano)
-		payload, err := json.Marshal(values)
-		if err != nil {
-			continue
-		}
-		h.mu.Lock()
-		if !sameConfig(h.bound[deviceID], cfg) || h.tokens[deviceID] != tokens[deviceID] {
-			h.mu.Unlock()
-			continue
-		}
-		t := m.Publish("devices/telemetry", 1, false, payload)
-		if !t.WaitTimeout(5*time.Second) || t.Error() != nil {
-			h.mu.Unlock()
-			continue
-		}
-		st := m.Publish("devices/status/"+deviceID, 1, false, []byte("1"))
-		st.WaitTimeout(5 * time.Second)
-		h.mu.Unlock()
+	// The candidate retains a tested transport library, not an enabled runtime.
+	// Never use a platform service-access token as the Netatmo OAuth bearer.
+	// Existing stored bindings cannot publish stale observations.
+	configs, _ := h.snapshot()
+	for id := range configs {
+		_ = h.OnDeviceDelete(ctx, sdk.DeviceDeleteRequest{DeviceID: id})
 	}
 }
 
