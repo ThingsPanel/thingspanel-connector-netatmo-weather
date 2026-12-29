@@ -75,7 +75,6 @@ func (h *handler) applyBinding(deviceID, username string) {
 			client.Disconnect(250)
 		}
 		delete(h.clients, deviceID)
-		delete(h.nextPoll, deviceID)
 		select {
 		case h.telemetryWake <- struct{}{}:
 		default:
@@ -89,7 +88,6 @@ func (h *handler) OnDeviceDelete(_ context.Context, req sdk.DeviceDeleteRequest)
 	defer h.mu.Unlock()
 	delete(h.bound, req.DeviceID)
 	delete(h.tokens, req.DeviceID)
-	delete(h.nextPoll, req.DeviceID)
 	if c := h.clients[req.DeviceID]; c != nil {
 		c.Disconnect(250)
 	}
@@ -157,7 +155,11 @@ func (h *handler) publishTelemetry(ctx context.Context) {
 	}
 	configs, tokens := h.snapshot()
 	for deviceID, cfg := range configs {
-		if !h.reservePoll(deviceID, tokens[deviceID], time.Now()) {
+		if !h.pollDue(deviceID, tokens[deviceID], time.Now()) {
+			continue
+		}
+		m := h.mqttClient(deviceID, tokens[deviceID])
+		if m == nil || !h.reservePoll(deviceID, tokens[deviceID], time.Now()) {
 			continue
 		}
 		result, err := h.poll(ctx, deviceID)
@@ -167,10 +169,6 @@ func (h *handler) publishTelemetry(ctx context.Context) {
 				continue
 			}
 			// Unknown transport/rotation is not proof the physical station went offline. No stale publish.
-			continue
-		}
-		m := h.mqttClient(deviceID, tokens[deviceID])
-		if m == nil {
 			continue
 		}
 		values := map[string]any{}
@@ -197,12 +195,29 @@ func (h *handler) publishTelemetry(ctx context.Context) {
 	}
 }
 
-// The first authorized binding is sampled immediately. Reconciliation and
-// repeated owner clicks cannot force provider polling more often than 15 min.
+// An immutable ledger device ID retains its recent provider call budget even
+// across a transient revoked/empty inventory. No telemetry or username survives
+// removal. Purge expired reservations and fail closed if churn exhausts the bound.
+func (h *handler) pollDue(id, username string, now time.Time) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return username != "" && h.tokens[id] == username && !now.Before(h.nextPoll[id])
+}
+
+// The first authorized binding is sampled as soon as the broker admits the
+// current device. Reconciliation and repeat clicks cannot bypass the 15min budget.
 func (h *handler) reservePoll(id, username string, now time.Time) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if username == "" || h.tokens[id] != username || now.Before(h.nextPoll[id]) {
+		return false
+	}
+	for existing, until := range h.nextPoll {
+		if !now.Before(until) {
+			delete(h.nextPoll, existing)
+		}
+	}
+	if len(h.nextPoll) >= 4096 {
 		return false
 	}
 	h.nextPoll[id] = now.Add(15 * time.Minute)

@@ -251,4 +251,13 @@ func TestInitialPollScheduling(t *testing.T) {
 	if h.reservePoll("device", "username", now.Add(time.Hour)) {
 		t.Fatal("removed binding polled")
 	}
+	// A temporary empty inventory or credential rebind must not reset the
+	// recent vendor budget for this same immutable device.
+	h.applyBinding("device", "new-authorized-username")
+	if h.pollDue("device", "new-authorized-username", now.Add(16*time.Minute)) || h.reservePoll("device", "new-authorized-username", now.Add(16*time.Minute)) {
+		t.Fatal("rebind reset provider rate limit")
+	}
+	if !h.reservePoll("device", "new-authorized-username", now.Add(30*time.Minute)) {
+		t.Fatal("valid binding did not resume after rate window")
+	}
 }
