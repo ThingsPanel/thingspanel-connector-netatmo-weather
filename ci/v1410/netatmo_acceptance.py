@@ -14,6 +14,14 @@ def denied(path,body,token,headers=None):
     except RuntimeError:return
     raise AssertionError('unauthorized path accepted')
 if stage=='import':
+    # Actual outer frontend blocks internal managed API even if an x-token is present.
+    for path in ('/api/v1/plugin/netatmo/poll','/automation-core/api/v1/plugin/netatmo/poll'):
+        req=urllib.request.Request(FRONTEND+path,data=b'{}',headers={'Content-Type':'application/json','x-token':tenant})
+        try:
+            OPENER.open(req,timeout=10)
+        except urllib.error.HTTPError as e:
+            assert e.code==404
+        else:raise AssertionError('public internal runtime admitted')
     a={'access_id':state['access_id']}
     denied('status',a,admin)
     denied('status',a,tenant,{'Origin':'https://wrong.example.invalid'})
